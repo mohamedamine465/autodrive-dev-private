@@ -1,0 +1,1500 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AutoDrive — Gestion d'Agence de Location de Voitures</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            brand: { 50: '#eff6ff', 100: '#dbeafe', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8' }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #f8fafc; color: #0f172a; }
+    .toast-enter { animation: slideIn 0.25s ease-out forwards; }
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @media print {
+      body * { visibility: hidden; }
+      #pdf-print-area, #pdf-print-area * { visibility: visible; }
+      #pdf-print-area { position: fixed; inset: 0; width: 100%; background: white; padding: 20px; border: none; box-shadow: none; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-50 text-slate-900 antialiased">
+
+  <!-- ===================================================================== -->
+  <!-- BARRE SUPÉRIEURE DE DÉMONSTRATION (ROLE SWITCHER)                     -->
+  <!-- ===================================================================== -->
+  <div class="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2 text-xs font-medium text-slate-300">
+        <span class="inline-flex h-2 w-2 rounded-full bg-emerald-400"></span>
+        <span>Mode Maquette Interactive</span>
+        <span class="hidden md:inline text-slate-500">•</span>
+        <span class="hidden md:inline text-slate-400">État partagé en direct entre les 4 rôles</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5" id="role-switcher">
+        <!-- Boutons injectés par JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- BARRE DE NAVIGATION PRINCIPALE                                        -->
+  <!-- ===================================================================== -->
+  <header class="bg-white border-b border-slate-200 sticky top-[41px] z-40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <!-- Logo -->
+      <div class="flex items-center gap-2.5 cursor-pointer" onclick="switchRole(state.role === 'VISITEUR' ? 'VISITEUR' : state.role)">
+        <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/>
+            <circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>
+          </svg>
+        </div>
+        <div>
+          <span class="font-extrabold text-lg tracking-tight text-slate-900">AutoDrive</span>
+          <span class="hidden sm:inline-block ml-1.5 text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Gestion d'Agence</span>
+        </div>
+      </div>
+
+      <!-- Liens contextuels -->
+      <nav class="hidden md:flex items-center gap-1" id="main-nav"></nav>
+
+      <!-- Profil / Actions droite -->
+      <div class="flex items-center gap-3" id="nav-actions"></div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- CONTENU PRINCIPAL                                                     -->
+  <!-- ===================================================================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6" id="app-root">
+    <!-- Rendu dynamique par JS -->
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- PIED DE PAGE                                                          -->
+  <!-- ===================================================================== -->
+  <footer class="bg-white border-t border-slate-200 mt-12">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <div>© 2026 <strong>AutoDrive</strong> — Agence unique • Devise : MAD • Paiement sur place uniquement</div>
+      <div class="flex items-center gap-3">
+        <span>Règles actives : RG-01 à RG-07</span>
+        <span>•</span>
+        <span>Express.js / Vue.js / PostgreSQL / Prisma</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- CONTENEUR DE MODALES                                                  -->
+  <!-- ===================================================================== -->
+  <div id="modal-backdrop" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4 overflow-y-auto">
+    <div id="modal-container" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] overflow-y-auto"></div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- CONTENEUR DE NOTIFICATIONS TOAST                                      -->
+  <!-- ===================================================================== -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- LOGIQUE APPLICATIVE & DONNÉES PARTAGÉES                               -->
+  <!-- ===================================================================== -->
+  <script>
+    // -----------------------------------------------------------------------
+    // 1. ÉTAT GLOBAL PARTAGÉ (SIMULATION BDD EN MÉMOIRE)
+    // -----------------------------------------------------------------------
+    const TODAY = '2026-12-14'; // Date de référence de la démo
+
+    const state = {
+      role: 'VISITEUR', // VISITEUR | CLIENT | AGENT | ADMIN
+      clientSubView: 'RESERVATIONS', // CATALOGUE | RESERVATIONS
+      agentTab: 'A_VALIDER', // A_VALIDER | CHECKOUT | CHECKIN | TOUTES | MAINTENANCE
+      adminTab: 'KPI', // KPI | PARC | MAINTENANCES | USERS_OPTIONS
+      adminPeriod: '2026-12',
+
+      filters: {
+        startDate: '2026-12-18',
+        endDate: '2026-12-21',
+        category: '',
+        fuelType: '',
+        transmission: '',
+        maxPrice: '',
+        search: ''
+      },
+
+      users: [
+        { id: 1, firstName: 'Nadia', lastName: 'Chraibi', email: 'admin@autodrive.ma', phone: '+212 6 61 00 11 22', role: 'ADMIN', isActive: true, license: null },
+        { id: 2, firstName: 'Karim', lastName: 'Benali', email: 'agent@autodrive.ma', phone: '+212 6 62 33 44 55', role: 'AGENT', isActive: true, license: null },
+        { id: 3, firstName: 'Youssef', lastName: 'Alami', email: 'youssef.alami@email.ma', phone: '+212 6 63 77 88 99', role: 'CLIENT', isActive: true, license: 'AB-849201' },
+        { id: 4, firstName: 'Salma', lastName: 'Berrada', email: 'salma.berrada@email.ma', phone: '+212 6 64 12 34 56', role: 'CLIENT', isActive: true, license: 'CD-552109' }
+      ],
+
+      options: [
+        { id: 1, name: 'GPS Navigation', price: 30, pricingType: 'PER_DAY', isActive: true },
+        { id: 2, name: 'Siège bébé', price: 60, pricingType: 'FIXED', isActive: true },
+        { id: 3, name: 'Conducteur additionnel', price: 100, pricingType: 'FIXED', isActive: true },
+        { id: 4, name: 'Assurance confort+', price: 80, pricingType: 'PER_DAY', isActive: true }
+      ],
+
+      vehicles: [
+        { id: 1, brand: 'Dacia', model: 'Duster', year: 2024, plateNumber: '12458-A-40', category: 'SUV', fuelType: 'DIESEL', transmission: 'MANUELLE', seats: 5, dailyPrice: 400, mileage: 24500, status: 'DISPONIBLE', color: '#0f766e', description: 'SUV robuste et économique, idéal pour la ville et les longs trajets.' },
+        { id: 2, brand: 'Peugeot', model: '208', year: 2025, plateNumber: '48921-B-40', category: 'CITADINE', fuelType: 'ESSENCE', transmission: 'MANUELLE', seats: 5, dailyPrice: 280, mileage: 12300, status: 'DISPONIBLE', color: '#2563eb', description: 'Citadine agile, faible consommation, Apple CarPlay et caméra de recul.' },
+        { id: 3, brand: 'Hyundai', model: 'Tucson', year: 2025, plateNumber: '77210-A-40', category: 'SUV', fuelType: 'HYBRIDE', transmission: 'AUTOMATIQUE', seats: 5, dailyPrice: 650, mileage: 15800, status: 'LOUE', color: '#4f46e5', description: 'SUV hybride spacieux et silencieux avec boîte automatique et régulateur adaptatif.' },
+        { id: 4, brand: 'Renault', model: 'Clio 5', year: 2024, plateNumber: '33109-D-40', category: 'CITADINE', fuelType: 'DIESEL', transmission: 'MANUELLE', seats: 5, dailyPrice: 260, mileage: 38900, status: 'MAINTENANCE', color: '#d97706', description: 'Polyvalente et économique, parfaite pour les déplacements professionnels.' },
+        { id: 5, brand: 'Volkswagen', model: 'Golf 8', year: 2024, plateNumber: '61042-A-40', category: 'BERLINE', fuelType: 'DIESEL', transmission: 'AUTOMATIQUE', seats: 5, dailyPrice: 520, mileage: 19400, status: 'DISPONIBLE', color: '#0284c7', description: 'Berline compacte haut de gamme, boîte DSG7 et tableau de bord digital.' },
+        { id: 6, brand: 'Mercedes', model: 'Classe C', year: 2025, plateNumber: '90015-A-40', category: 'LUXE', fuelType: 'HYBRIDE', transmission: 'AUTOMATIQUE', seats: 5, dailyPrice: 1100, mileage: 8200, status: 'DISPONIBLE', color: '#1e293b', description: 'Berline de prestige, intérieur cuir, confort acoustique et finitions AMG Line.' }
+      ],
+
+      reservations: [
+        {
+          id: 101, reference: 'RES-2026-0011', userId: 3, vehicleId: 1,
+          startDate: '2026-12-22', endDate: '2026-12-25', actualReturnDate: null,
+          status: 'EN_ATTENTE', dailyPriceSnapshot: 400, daysCount: 3,
+          optionIds: [1, 2], optionsTotal: 150, basePrice: 1350,
+          lateDays: 0, penaltyAmount: 0, totalPrice: 1350,
+          paymentStatus: 'NON_PAYE', amountPaid: 0,
+          refusalReason: null, startMileage: null, endMileage: null, checkOutNotes: '', checkInNotes: ''
+        },
+        {
+          id: 102, reference: 'RES-2026-0010', userId: 3, vehicleId: 5,
+          startDate: '2026-12-16', endDate: '2026-12-19', actualReturnDate: null,
+          status: 'CONFIRMEE', dailyPriceSnapshot: 520, daysCount: 3,
+          optionIds: [4], optionsTotal: 240, basePrice: 1800,
+          lateDays: 0, penaltyAmount: 0, totalPrice: 1800,
+          paymentStatus: 'PARTIELLEMENT_PAYE', amountPaid: 600,
+          refusalReason: null, startMileage: null, endMileage: null, checkOutNotes: '', checkInNotes: ''
+        },
+        {
+          id: 103, reference: 'RES-2026-0009', userId: 4, vehicleId: 3,
+          startDate: '2026-12-10', endDate: '2026-12-13', actualReturnDate: null,
+          status: 'EN_COURS', dailyPriceSnapshot: 650, daysCount: 3,
+          optionIds: [1], optionsTotal: 90, basePrice: 2040,
+          lateDays: 0, penaltyAmount: 0, totalPrice: 2040,
+          paymentStatus: 'PARTIELLEMENT_PAYE', amountPaid: 1000,
+          refusalReason: null, startMileage: 15800, endMileage: null, checkOutNotes: 'Carrosserie nickel, plein effectué.', checkInNotes: ''
+        },
+        {
+          id: 104, reference: 'RES-2026-0008', userId: 3, vehicleId: 2,
+          startDate: '2026-12-01', endDate: '2026-12-04', actualReturnDate: '2026-12-05',
+          status: 'TERMINEE', dailyPriceSnapshot: 280, daysCount: 3,
+          optionIds: [3], optionsTotal: 100, basePrice: 940,
+          lateDays: 1, penaltyAmount: 336, totalPrice: 1276,
+          paymentStatus: 'PAYE', amountPaid: 1276,
+          refusalReason: null, startMileage: 11850, endMileage: 12300, checkOutNotes: 'RAS', checkInNotes: 'Retour 1 jour de retard, véhicule propre.'
+        }
+      ],
+
+      maintenances: [
+        { id: 1, vehicleId: 4, reportedById: 2, type: 'REVISION', description: 'Révision 40 000 km + changement plaquettes de frein.', startDate: '2026-12-13', endDate: '2026-12-17', cost: 1650, status: 'EN_COURS' },
+        { id: 2, vehicleId: 1, reportedById: 2, type: 'PNEUS', description: 'Usure pneu avant droit signalée au retour.', startDate: null, endDate: null, cost: null, status: 'SIGNALEE' }
+      ],
+
+      nextResId: 105,
+      nextResNum: 12,
+      nextVehicleId: 7,
+      nextMaintId: 3,
+      nextUserId: 5,
+      nextOptId: 5
+    };
+
+    // -----------------------------------------------------------------------
+    // 2. UTILITAIRES MÉTIER (RG-01 à RG-07)
+    // -----------------------------------------------------------------------
+    function diffDays(startStr, endStr) {
+      const a = new Date(startStr + 'T00:00:00');
+      const b = new Date(endStr + 'T00:00:00');
+      return Math.round((b - a) / (1000 * 60 * 60 * 24));
+    }
+
+    function rangesOverlap(s1, e1, s2, e2) {
+      return s1 <= e2 && e1 >= s2;
+    }
+
+    function formatMAD(amount) {
+      return new Intl.NumberFormat('fr-MA').format(Math.round(amount)) + ' MAD';
+    }
+
+    function getVehicle(id) { return state.vehicles.find(v => v.id === id); }
+    function getUser(id) { return state.users.find(u => u.id === id); }
+    function getOption(id) { return state.options.find(o => o.id === id); }
+
+    // RG-01 : Vérifie si un véhicule est disponible sur [startDate, endDate]
+    function checkVehicleAvailability(vehicleId, startDate, endDate) {
+      const v = getVehicle(vehicleId);
+      if (!v || v.status === 'ARCHIVE') return { available: false, reason: 'Véhicule archivé' };
+      if (!startDate || !endDate || diffDays(startDate, endDate) < 1) {
+        return { available: false, reason: 'Dates invalides (durée min. 1 jour)' };
+      }
+
+      const conflictRes = state.reservations.find(r =>
+        r.vehicleId === vehicleId &&
+        ['EN_ATTENTE', 'CONFIRMEE', 'EN_COURS'].includes(r.status) &&
+        rangesOverlap(startDate, endDate, r.startDate, r.endDate)
+      );
+      if (conflictRes) {
+        return { available: false, reason: `Réservé du ${conflictRes.startDate} au ${conflictRes.endDate} (${conflictRes.reference})` };
+      }
+
+      const conflictMaint = state.maintenances.find(m =>
+        m.vehicleId === vehicleId &&
+        ['PLANIFIEE', 'EN_COURS'].includes(m.status) &&
+        m.startDate && m.endDate &&
+        rangesOverlap(startDate, endDate, m.startDate, m.endDate)
+      );
+      if (conflictMaint) {
+        return { available: false, reason: `Maintenance du ${conflictMaint.startDate} au ${conflictMaint.endDate}` };
+      }
+
+      return { available: true, reason: null };
+    }
+
+    function getBlockedRanges(vehicleId) {
+      const resRanges = state.reservations
+        .filter(r => r.vehicleId === vehicleId && ['EN_ATTENTE', 'CONFIRMEE', 'EN_COURS'].includes(r.status))
+        .map(r => ({ start: r.startDate, end: r.endDate, label: `Réservation (${r.status})` }));
+      const maintRanges = state.maintenances
+        .filter(m => m.vehicleId === vehicleId && ['PLANIFIEE', 'EN_COURS'].includes(m.status) && m.startDate && m.endDate)
+        .map(m => ({ start: m.startDate, end: m.endDate, label: `Maintenance (${m.type})` }));
+      return [...resRanges, ...maintRanges];
+    }
+
+    // RG-03 : Calcul dynamique du tarif
+    function calculateQuote(dailyPrice, daysCount, optionIds) {
+      const vehicleTotal = dailyPrice * daysCount;
+      let optionsTotal = 0;
+      const optionDetails = optionIds.map(id => {
+        const opt = getOption(id);
+        if (!opt) return null;
+        const sub = opt.pricingType === 'PER_DAY' ? opt.price * daysCount : opt.price;
+        optionsTotal += sub;
+        return { ...opt, subtotal: sub };
+      }).filter(Boolean);
+      return { vehicleTotal, optionsTotal, total: vehicleTotal + optionsTotal, optionDetails };
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. COMPOSANTS VISUELS (BADGES & ILLUSTRATIONS SVG VÉHICULES)
+    // -----------------------------------------------------------------------
+    function statusBadge(status) {
+      const map = {
+        EN_ATTENTE: 'bg-amber-50 text-amber-700 border-amber-200',
+        CONFIRMEE: 'bg-blue-50 text-blue-700 border-blue-200',
+        EN_COURS: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        TERMINEE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        REFUSEE: 'bg-rose-50 text-rose-700 border-rose-200',
+        ANNULEE: 'bg-rose-50 text-rose-700 border-rose-200',
+        DISPONIBLE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        LOUE: 'bg-blue-50 text-blue-700 border-blue-200',
+        MAINTENANCE: 'bg-orange-50 text-orange-700 border-orange-200',
+        ARCHIVE: 'bg-slate-100 text-slate-600 border-slate-200',
+        NON_PAYE: 'bg-rose-50 text-rose-700 border-rose-200',
+        PARTIELLEMENT_PAYE: 'bg-amber-50 text-amber-700 border-amber-200',
+        PAYE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        SIGNALEE: 'bg-amber-50 text-amber-700 border-amber-200',
+        PLANIFIEE: 'bg-blue-50 text-blue-700 border-blue-200'
+      };
+      const labels = {
+        EN_ATTENTE: 'En attente', CONFIRMEE: 'Confirmée', EN_COURS: 'En cours', TERMINEE: 'Terminée',
+        REFUSEE: 'Refusée', ANNULEE: 'Annulée', DISPONIBLE: 'Disponible', LOUE: 'Loué',
+        MAINTENANCE: 'Maintenance', ARCHIVE: 'Archivé', NON_PAYE: 'Non payé',
+        PARTIELLEMENT_PAYE: 'Partiellement payé', PAYE: 'Payé', SIGNALEE: 'Signalée', PLANIFIEE: 'Planifiée'
+      };
+      return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${map[status] || 'bg-slate-100 text-slate-700 border-slate-200'}">${labels[status] || status}</span>`;
+    }
+
+    // Illustrations SVG minimalistes par catégorie (zéro image externe)
+    function carSvg(category, accent = '#2563eb') {
+      const shapes = {
+        SUV: `<path d="M22 68 L28 48 L48 34 L122 34 L144 48 L174 52 L180 68 Z" fill="${accent}" opacity="0.14"/>
+              <path d="M22 68 L28 48 L48 34 L122 34 L144 48 L174 52 L180 68" stroke="${accent}" stroke-width="3" fill="none" stroke-linejoin="round"/>
+              <path d="M52 48 L60 38 L116 38 L130 48 Z" fill="#ffffff" stroke="${accent}" stroke-width="2"/>
+              <line x1="88" y1="38" x2="88" y2="48" stroke="${accent}" stroke-width="2"/>`,
+        CITADINE: `<path d="M30 68 L36 52 L54 38 L116 38 L136 50 L166 54 L172 68 Z" fill="${accent}" opacity="0.14"/>
+                   <path d="M30 68 L36 52 L54 38 L116 38 L136 50 L166 54 L172 68" stroke="${accent}" stroke-width="3" fill="none" stroke-linejoin="round"/>
+                   <path d="M56 50 L64 42 L112 42 L126 50 Z" fill="#ffffff" stroke="${accent}" stroke-width="2"/>`,
+        BERLINE: `<path d="M18 68 L26 52 L54 38 L120 38 L146 50 L178 54 L182 68 Z" fill="${accent}" opacity="0.14"/>
+                  <path d="M18 68 L26 52 L54 38 L120 38 L146 50 L178 54 L182 68" stroke="${accent}" stroke-width="3" fill="none" stroke-linejoin="round"/>
+                  <path d="M56 50 L66 42 L116 42 L134 50 Z" fill="#ffffff" stroke="${accent}" stroke-width="2"/>`,
+        LUXE: `<path d="M14 68 L24 52 L56 37 L126 37 L154 50 L184 54 L188 68 Z" fill="${accent}" opacity="0.16"/>
+               <path d="M14 68 L24 52 L56 37 L126 37 L154 50 L184 54 L188 68" stroke="${accent}" stroke-width="3" fill="none" stroke-linejoin="round"/>
+               <path d="M58 49 L68 41 L122 41 L142 49 Z" fill="#ffffff" stroke="${accent}" stroke-width="2"/>
+               <line x1="18" y1="60" x2="184" y2="60" stroke="${accent}" stroke-width="1.5" stroke-dasharray="4 3"/>`,
+        UTILITAIRE: `<path d="M20 68 L20 32 L126 32 L146 48 L176 52 L180 68 Z" fill="${accent}" opacity="0.14"/>
+                     <path d="M20 68 L20 32 L126 32 L146 48 L176 52 L180 68" stroke="${accent}" stroke-width="3" fill="none" stroke-linejoin="round"/>
+                     <path d="M126 36 L142 48 L126 48 Z" fill="#ffffff" stroke="${accent}" stroke-width="2"/>`
+      };
+      return `
+        <svg viewBox="0 0 200 90" class="w-full h-28 select-none">
+          <line x1="12" y1="74" x2="188" y2="74" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round"/>
+          ${shapes[category] || shapes.BERLINE}
+          <circle cx="54" cy="68" r="10" fill="#0f172a"/><circle cx="54" cy="68" r="4" fill="#cbd5e1"/>
+          <circle cx="146" cy="68" r="10" fill="#0f172a"/><circle cx="146" cy="68" r="4" fill="#cbd5e1"/>
+        </svg>`;
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. NOTIFICATIONS TOAST & GESTION DES MODALES
+    // -----------------------------------------------------------------------
+    function showToast(message, type = 'success') {
+      const colors = {
+        success: 'bg-slate-900 text-white border-slate-700',
+        error: 'bg-rose-600 text-white border-rose-700',
+        info: 'bg-blue-600 text-white border-blue-700'
+      };
+      const el = document.createElement('div');
+      el.className = `toast-enter pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium ${colors[type]}`;
+      el.innerHTML = `<span>${message}</span><button onclick="this.parentElement.remove()" class="text-white/70 hover:text-white">&times;</button>`;
+      document.getElementById('toast-container').appendChild(el);
+      setTimeout(() => el.remove(), 4000);
+    }
+
+    function openModal(html, maxWidth = 'max-w-2xl') {
+      const backdrop = document.getElementById('modal-backdrop');
+      const container = document.getElementById('modal-container');
+      container.className = `bg-white rounded-2xl shadow-2xl border border-slate-200 w-full ${maxWidth} max-h-[92vh] overflow-y-auto`;
+      container.innerHTML = html;
+      backdrop.classList.remove('hidden');
+      backdrop.classList.add('flex');
+    }
+
+    function closeModal() {
+      const backdrop = document.getElementById('modal-backdrop');
+      backdrop.classList.add('hidden');
+      backdrop.classList.remove('flex');
+    }
+
+    document.getElementById('modal-backdrop').addEventListener('click', e => {
+      if (e.target.id === 'modal-backdrop') closeModal();
+    });
+
+    // -----------------------------------------------------------------------
+    // 5. NAVIGATION & ROLE SWITCHER
+    // -----------------------------------------------------------------------
+    function switchRole(role) {
+      state.role = role;
+      if (role === 'CLIENT') state.clientSubView = 'RESERVATIONS';
+      renderAll();
+      const names = { VISITEUR: 'Visiteur (Catalogue)', CLIENT: 'Client (Youssef Alami)', AGENT: 'Agent (Karim Benali)', ADMIN: 'Administrateur (Gérant)' };
+      showToast(`Vue active : ${names[role]}`, 'info');
+    }
+
+    function renderRoleSwitcher() {
+      const roles = [
+        { id: 'VISITEUR', label: '1. Visiteur' },
+        { id: 'CLIENT', label: '2. Client (Youssef)' },
+        { id: 'AGENT', label: '3. Agent (Karim)' },
+        { id: 'ADMIN', label: '4. Admin (Gérant)' }
+      ];
+      document.getElementById('role-switcher').innerHTML = roles.map(r => `
+        <button onclick="switchRole('${r.id}')"
+          class="px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
+            state.role === r.id
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+          }">
+          ${r.label}
+        </button>
+      `).join('');
+    }
+
+    function renderHeader() {
+      const nav = document.getElementById('main-nav');
+      const actions = document.getElementById('nav-actions');
+
+      if (state.role === 'VISITEUR') {
+        nav.innerHTML = `<button class="px-3 py-2 rounded-lg text-sm font-semibold text-blue-600 bg-blue-50">Catalogue véhicules</button>`;
+        actions.innerHTML = `
+          <button onclick="openAuthModal('login')" class="px-3.5 py-2 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-100">Connexion</button>
+          <button onclick="openAuthModal('register')" class="px-4 py-2 rounded-xl text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 shadow-sm">Inscription</button>
+        `;
+      } else if (state.role === 'CLIENT') {
+        nav.innerHTML = `
+          <button onclick="state.clientSubView='CATALOGUE'; renderAll();" class="px-3 py-2 rounded-lg text-sm font-semibold ${state.clientSubView === 'CATALOGUE' ? 'text-blue-600 bg-blue-50' : 'text-slate-600 hover:bg-slate-100'}">Catalogue</button>
+          <button onclick="state.clientSubView='RESERVATIONS'; renderAll();" class="px-3 py-2 rounded-lg text-sm font-semibold ${state.clientSubView === 'RESERVATIONS' ? 'text-blue-600 bg-blue-50' : 'text-slate-600 hover:bg-slate-100'}">Mes réservations</button>
+        `;
+        actions.innerHTML = `
+          <div class="flex items-center gap-2.5">
+            <div class="text-right hidden sm:block">
+              <div class="text-sm font-semibold text-slate-900">Youssef Alami</div>
+              <div class="text-xs text-slate-500">Client • Permis AB-849201</div>
+            </div>
+            <div class="w-9 h-9 rounded-full bg-blue-100 text-blue-700 font-bold text-sm flex items-center justify-center">YA</div>
+          </div>
+        `;
+      } else if (state.role === 'AGENT') {
+        nav.innerHTML = `<span class="px-3 py-1.5 rounded-lg text-sm font-semibold bg-indigo-50 text-indigo-700">Espace Comptoir — Opérations</span>`;
+        actions.innerHTML = `
+          <div class="flex items-center gap-2.5">
+            <div class="text-right hidden sm:block">
+              <div class="text-sm font-semibold text-slate-900">Karim Benali</div>
+              <div class="text-xs text-slate-500">Agent d'agence</div>
+            </div>
+            <div class="w-9 h-9 rounded-full bg-indigo-100 text-indigo-700 font-bold text-sm flex items-center justify-center">KB</div>
+          </div>
+        `;
+      } else {
+        nav.innerHTML = `<span class="px-3 py-1.5 rounded-lg text-sm font-semibold bg-slate-900 text-white">Administration & Pilotage</span>`;
+        actions.innerHTML = `
+          <div class="flex items-center gap-2.5">
+            <div class="text-right hidden sm:block">
+              <div class="text-sm font-semibold text-slate-900">Nadia Chraibi</div>
+              <div class="text-xs text-slate-500">Administrateur (Gérant)</div>
+            </div>
+            <div class="w-9 h-9 rounded-full bg-slate-900 text-white font-bold text-sm flex items-center justify-center">NC</div>
+          </div>
+        `;
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. VUE 1 : VISITEUR / CATALOGUE PUBLIC
+    // -----------------------------------------------------------------------
+    function renderCatalogueView() {
+      const f = state.filters;
+      const days = (f.startDate && f.endDate) ? diffDays(f.startDate, f.endDate) : 0;
+
+      const filtered = state.vehicles.filter(v => {
+        if (v.status === 'ARCHIVE') return false;
+        if (f.category && v.category !== f.category) return false;
+        if (f.fuelType && v.fuelType !== f.fuelType) return false;
+        if (f.transmission && v.transmission !== f.transmission) return false;
+        if (f.maxPrice && v.dailyPrice > Number(f.maxPrice)) return false;
+        if (f.search && !`${v.brand} ${v.model} ${v.plateNumber}`.toLowerCase().includes(f.search.toLowerCase())) return false;
+        return true;
+      });
+
+      return `
+        <div class="space-y-6">
+          <!-- Hero + Bandeau de filtres -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs">
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-5">
+              <div>
+                <h1 class="text-2xl font-extrabold tracking-tight text-slate-900">Trouvez votre véhicule</h1>
+                <p class="text-sm text-slate-500 mt-1">Disponibilité vérifiée en temps réel (anti-surbooking RG-01) • Règlement sur place à l'agence</p>
+              </div>
+              <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 text-xs font-semibold">
+                <span>${days > 0 ? `Durée sélectionnée : ${days} jour(s)` : 'Sélectionnez vos dates'}</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Date début</label>
+                <input type="date" value="${f.startDate}" min="${TODAY}" onchange="state.filters.startDate=this.value; renderAll();"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Date fin</label>
+                <input type="date" value="${f.endDate}" min="${f.startDate || TODAY}" onchange="state.filters.endDate=this.value; renderAll();"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Catégorie</label>
+                <select onchange="state.filters.category=this.value; renderAll();" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+                  <option value="">Toutes</option>
+                  ${['CITADINE','BERLINE','SUV','UTILITAIRE','LUXE'].map(c => `<option value="${c}" ${f.category===c?'selected':''}>${c}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Carburant</label>
+                <select onchange="state.filters.fuelType=this.value; renderAll();" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+                  <option value="">Tous</option>
+                  ${['ESSENCE','DIESEL','HYBRIDE','ELECTRIQUE'].map(c => `<option value="${c}" ${f.fuelType===c?'selected':''}>${c}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Boîte</label>
+                <select onchange="state.filters.transmission=this.value; renderAll();" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+                  <option value="">Toutes</option>
+                  <option value="MANUELLE" ${f.transmission==='MANUELLE'?'selected':''}>MANUELLE</option>
+                  <option value="AUTOMATIQUE" ${f.transmission==='AUTOMATIQUE'?'selected':''}>AUTOMATIQUE</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Prix max / jour</label>
+                <input type="number" placeholder="Ex: 600 MAD" value="${f.maxPrice}" oninput="state.filters.maxPrice=this.value; renderAll();"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Grille de véhicules -->
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            ${filtered.map(v => {
+              const avail = checkVehicleAvailability(v.id, f.startDate, f.endDate);
+              return `
+                <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition flex flex-col">
+                  <div class="bg-slate-50 px-5 pt-4 pb-2 border-b border-slate-100 relative">
+                    <div class="flex items-center justify-between mb-1">
+                      <span class="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">${v.category}</span>
+                      <span class="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-900 text-white">${v.plateNumber}</span>
+                    </div>
+                    ${carSvg(v.category, v.color)}
+                  </div>
+                  <div class="p-5 flex-1 flex flex-col justify-between gap-4">
+                    <div>
+                      <div class="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 class="font-bold text-lg text-slate-900">${v.brand} ${v.model}</h3>
+                          <p class="text-xs text-slate-500">${v.year} • ${v.fuelType} • ${v.transmission} • ${v.seats} places</p>
+                        </div>
+                        <div class="text-right">
+                          <div class="text-lg font-extrabold text-blue-600">${v.dailyPrice} <span class="text-xs font-semibold">MAD</span></div>
+                          <div class="text-[11px] text-slate-400">par jour</div>
+                        </div>
+                      </div>
+                      <p class="text-xs text-slate-600 mt-2.5 line-clamp-2">${v.description}</p>
+                    </div>
+                    <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                      ${avail.available
+                        ? `<span class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Disponible sur ces dates</span>`
+                        : `<span class="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-full truncate max-w-[180px]" title="${avail.reason}"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>Indisponible</span>`
+                      }
+                      <button onclick="openBookingModal(${v.id})"
+                        class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-blue-600 transition">
+                        Voir & Réserver
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // Modale Fiche véhicule + Tunnel de réservation (RG-01 + RG-03)
+    let bookingDraft = { vehicleId: null, startDate: '', endDate: '', optionIds: [] };
+
+    function openBookingModal(vehicleId) {
+      bookingDraft = {
+        vehicleId,
+        startDate: state.filters.startDate || '2026-12-18',
+        endDate: state.filters.endDate || '2026-12-21',
+        optionIds: []
+      };
+      renderBookingModal();
+    }
+
+    function renderBookingModal() {
+      const v = getVehicle(bookingDraft.vehicleId);
+      const days = diffDays(bookingDraft.startDate, bookingDraft.endDate);
+      const avail = checkVehicleAvailability(v.id, bookingDraft.startDate, bookingDraft.endDate);
+      const blocked = getBlockedRanges(v.id);
+      const quote = days > 0 ? calculateQuote(v.dailyPrice, days, bookingDraft.optionIds) : null;
+
+      openModal(`
+        <div class="p-6 space-y-5">
+          <div class="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
+            <div>
+              <span class="text-xs font-bold uppercase text-blue-600">${v.category} • ${v.plateNumber}</span>
+              <h2 class="text-xl font-extrabold text-slate-900">${v.brand} ${v.model} (${v.year})</h2>
+              <p class="text-xs text-slate-500 mt-0.5">${v.fuelType} • ${v.transmission} • ${v.seats} places • ${v.mileage.toLocaleString('fr-FR')} km</p>
+            </div>
+            <button onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">&times;</button>
+          </div>
+
+          ${blocked.length ? `
+            <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800">
+              <strong class="font-semibold">Créneaux déjà bloqués (RG-01) :</strong>
+              <ul class="mt-1 list-disc list-inside space-y-0.5">
+                ${blocked.map(b => `<li>Du <strong>${b.start}</strong> au <strong>${b.end}</strong> — ${b.label}</li>`).join('')}
+              </ul>
+            </div>
+          ` : ''}
+
+          <!-- Sélecteur dates -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Date de début</label>
+              <input type="date" value="${bookingDraft.startDate}" min="${TODAY}" onchange="bookingDraft.startDate=this.value; renderBookingModal();"
+                class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Date de fin</label>
+              <input type="date" value="${bookingDraft.endDate}" min="${bookingDraft.startDate}" onchange="bookingDraft.endDate=this.value; renderBookingModal();"
+                class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            </div>
+          </div>
+
+          ${!avail.available ? `
+            <div class="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs font-semibold text-rose-700">
+              Blocage anti-surbooking (RG-01) : ${avail.reason}
+            </div>
+          ` : ''}
+
+          <!-- Options -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-2">Options de location</label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              ${state.options.filter(o => o.isActive).map(o => {
+                const checked = bookingDraft.optionIds.includes(o.id);
+                return `
+                  <label class="flex items-center justify-between p-3 rounded-xl border cursor-pointer transition ${checked ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200 hover:bg-slate-50'}">
+                    <div class="flex items-center gap-2.5">
+                      <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleDraftOption(${o.id})" class="rounded text-blue-600" />
+                      <span class="text-sm font-medium text-slate-800">${o.name}</span>
+                    </div>
+                    <span class="text-xs font-semibold text-slate-600">${o.price} MAD ${o.pricingType === 'PER_DAY' ? '/j' : 'forfait'}</span>
+                  </label>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- Récapitulatif dynamique RG-03 -->
+          ${quote ? `
+            <div class="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-2 text-sm">
+              <div class="flex justify-between text-slate-600">
+                <span>Location (${days} jour(s) × ${v.dailyPrice} MAD)</span>
+                <span class="font-semibold text-slate-900">${formatMAD(quote.vehicleTotal)}</span>
+              </div>
+              ${quote.optionDetails.map(o => `
+                <div class="flex justify-between text-slate-600 text-xs">
+                  <span>Option : ${o.name}</span>
+                  <span>${formatMAD(o.subtotal)}</span>
+                </div>
+              `).join('')}
+              <div class="pt-2 border-t border-slate-200 flex justify-between items-center">
+                <span class="font-bold text-slate-900">Total estimé (RG-03)</span>
+                <span class="text-lg font-extrabold text-blue-600">${formatMAD(quote.total)}</span>
+              </div>
+              <p class="text-[11px] text-slate-500 pt-1">Paiement sur place à l'agence — aucun paiement en ligne requis.</p>
+            </div>
+          ` : ''}
+
+          <div class="flex items-center justify-end gap-2 pt-2">
+            <button onclick="closeModal()" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100">Fermer</button>
+            <button onclick="submitBooking()" ${!avail.available ? 'disabled' : ''}
+              class="px-5 py-2.5 rounded-xl text-sm font-semibold text-white transition ${avail.available ? 'bg-blue-600 hover:bg-blue-700 shadow-sm' : 'bg-slate-300 cursor-not-allowed'}">
+              Confirmer la demande
+            </button>
+          </div>
+        </div>
+      `);
+    }
+
+    function toggleDraftOption(optId) {
+      if (bookingDraft.optionIds.includes(optId)) {
+        bookingDraft.optionIds = bookingDraft.optionIds.filter(id => id !== optId);
+      } else {
+        bookingDraft.optionIds.push(optId);
+      }
+      renderBookingModal();
+    }
+
+    function submitBooking() {
+      const v = getVehicle(bookingDraft.vehicleId);
+      const avail = checkVehicleAvailability(v.id, bookingDraft.startDate, bookingDraft.endDate);
+      if (!avail.available) { showToast(avail.reason, 'error'); return; }
+
+      const days = diffDays(bookingDraft.startDate, bookingDraft.endDate);
+      const quote = calculateQuote(v.dailyPrice, days, bookingDraft.optionIds);
+      const ref = `RES-2026-${String(state.nextResNum++).padStart(4, '0')}`;
+
+      state.reservations.unshift({
+        id: state.nextResId++, reference: ref, userId: 3, vehicleId: v.id,
+        startDate: bookingDraft.startDate, endDate: bookingDraft.endDate, actualReturnDate: null,
+        status: 'EN_ATTENTE', dailyPriceSnapshot: v.dailyPrice, daysCount: days,
+        optionIds: [...bookingDraft.optionIds], optionsTotal: quote.optionsTotal, basePrice: quote.total,
+        lateDays: 0, penaltyAmount: 0, totalPrice: quote.total,
+        paymentStatus: 'NON_PAYE', amountPaid: 0,
+        refusalReason: null, startMileage: null, endMileage: null, checkOutNotes: '', checkInNotes: ''
+      });
+
+      closeModal();
+      state.role = 'CLIENT';
+      state.clientSubView = 'RESERVATIONS';
+      renderAll();
+      showToast(`Demande ${ref} créée (EN_ATTENTE). Visible côté Agent !`, 'success');
+    }
+
+    function openAuthModal(mode) {
+      openModal(`
+        <div class="p-6 space-y-4">
+          <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+            <h2 class="text-lg font-bold text-slate-900">${mode === 'login' ? 'Connexion à AutoDrive' : 'Créer un compte Client'}</h2>
+            <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700">&times;</button>
+          </div>
+          <div class="space-y-3 text-sm">
+            ${mode === 'register' ? `
+              <div class="grid grid-cols-2 gap-3">
+                <input type="text" placeholder="Prénom" value="Youssef" class="px-3 py-2 rounded-xl border border-slate-200" />
+                <input type="text" placeholder="Nom" value="Alami" class="px-3 py-2 rounded-xl border border-slate-200" />
+              </div>
+              <input type="text" placeholder="N° Permis de conduire (H3)" value="AB-849201" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            ` : ''}
+            <input type="email" placeholder="Adresse email" value="youssef.alami@email.ma" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            <input type="password" placeholder="Mot de passe" value="••••••••••" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+          </div>
+          <button onclick="closeModal(); switchRole('CLIENT');" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-semibold text-sm hover:bg-blue-700">
+            ${mode === 'login' ? 'Se connecter en tant que Client' : 'Créer mon compte'}
+          </button>
+        </div>
+      `, 'max-w-md');
+    }
+
+    // -----------------------------------------------------------------------
+    // 7. VUE 2 : CLIENT (YOUSSEF ALAMI)
+    // -----------------------------------------------------------------------
+    function renderClientView() {
+      if (state.clientSubView === 'CATALOGUE') return renderCatalogueView();
+
+      const myRes = state.reservations.filter(r => r.userId === 3);
+      const countPending = myRes.filter(r => r.status === 'EN_ATTENTE').length;
+      const countActive = myRes.filter(r => ['CONFIRMEE', 'EN_COURS'].includes(r.status)).length;
+      const countDone = myRes.filter(r => r.status === 'TERMINEE').length;
+
+      return `
+        <div class="space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h1 class="text-2xl font-extrabold text-slate-900">Mes réservations</h1>
+              <p class="text-sm text-slate-500">Suivez vos demandes, téléchargez vos contrats PDF et gérez vos annulations (RG-04)</p>
+            </div>
+            <button onclick="state.clientSubView='CATALOGUE'; renderAll();" class="px-4 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 shadow-sm">
+              + Nouvelle réservation
+            </button>
+          </div>
+
+          <!-- Mini cartes stats -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
+              <div><div class="text-xs font-semibold text-slate-500">En attente</div><div class="text-2xl font-extrabold text-amber-600 mt-1">${countPending}</div></div>
+              <span class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">⏳</span>
+            </div>
+            <div class="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
+              <div><div class="text-xs font-semibold text-slate-500">Confirmées / En cours</div><div class="text-2xl font-extrabold text-blue-600 mt-1">${countActive}</div></div>
+              <span class="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">🚗</span>
+            </div>
+            <div class="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
+              <div><div class="text-xs font-semibold text-slate-500">Terminées</div><div class="text-2xl font-extrabold text-emerald-600 mt-1">${countDone}</div></div>
+              <span class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">✓</span>
+            </div>
+          </div>
+
+          <!-- Liste des réservations -->
+          <div class="space-y-4">
+            ${myRes.map(r => {
+              const v = getVehicle(r.vehicleId);
+              const opts = r.optionIds.map(id => getOption(id)?.name).filter(Boolean);
+              const canCancel = r.status === 'EN_ATTENTE' || r.status === 'CONFIRMEE';
+              const canPdf = ['CONFIRMEE', 'EN_COURS', 'TERMINEE'].includes(r.status);
+              return `
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
+                  <div class="space-y-1.5">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">${r.reference}</span>
+                      ${statusBadge(r.status)}
+                      ${statusBadge(r.paymentStatus)}
+                    </div>
+                    <h3 class="font-bold text-base text-slate-900">${v.brand} ${v.model} <span class="text-xs font-normal text-slate-500">(${v.plateNumber})</span></h3>
+                    <p class="text-xs text-slate-600">Du <strong>${r.startDate}</strong> au <strong>${r.endDate}</strong> (${r.daysCount} jours) ${opts.length ? `• Options : ${opts.join(', ')}` : ''}</p>
+                    ${r.refusalReason ? `<p class="text-xs text-rose-600 font-medium">Motif du refus : ${r.refusalReason}</p>` : ''}
+                    ${r.lateDays > 0 ? `<p class="text-xs text-amber-700 font-medium">Retard de ${r.lateDays} jour(s) — Pénalité (+20%) : ${formatMAD(r.penaltyAmount)}</p>` : ''}
+                  </div>
+                  <div class="flex flex-wrap items-center gap-3 lg:justify-end">
+                    <div class="text-right mr-2">
+                      <div class="text-lg font-extrabold text-slate-900">${formatMAD(r.totalPrice)}</div>
+                      <div class="text-[11px] text-slate-500">Payé : ${formatMAD(r.amountPaid)}</div>
+                    </div>
+                    ${canPdf ? `<button onclick="openPdfModal(${r.id})" class="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50">Contrat PDF</button>` : ''}
+                    ${canCancel ? `<button onclick="cancelClientReservation(${r.id})" class="px-3.5 py-2 rounded-xl text-xs font-semibold border border-rose-200 text-rose-600 hover:bg-rose-50">Annuler</button>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // RG-04 : Annulation client
+    function cancelClientReservation(resId) {
+      const r = state.reservations.find(x => x.id === resId);
+      if (!r) return;
+      if (r.status === 'CONFIRMEE') {
+        const hoursLeft = diffDays(TODAY, r.startDate) * 24;
+        if (hoursLeft < 24) {
+          showToast('RG-04 : Annulation impossible à moins de 24h du départ. Contactez un agent.', 'error');
+          return;
+        }
+      }
+      r.status = 'ANNULEE';
+      renderAll();
+      showToast(`Réservation ${r.reference} annulée.`, 'info');
+    }
+
+    // BF-19 : Aperçu Contrat PDF prêt à imprimer
+    function openPdfModal(resId) {
+      const r = state.reservations.find(x => x.id === resId);
+      const v = getVehicle(r.vehicleId);
+      const u = getUser(r.userId);
+      const quote = calculateQuote(r.dailyPriceSnapshot, r.daysCount, r.optionIds);
+
+      openModal(`
+        <div id="pdf-print-area" class="p-6 sm:p-8 space-y-6 bg-white text-slate-900">
+          <div class="flex items-start justify-between border-b-2 border-slate-900 pb-4">
+            <div>
+              <div class="text-xl font-extrabold tracking-tight text-slate-900">AutoDrive — Contrat de Location</div>
+              <div class="text-xs text-slate-500">Agence Unique Tanger • Tél : +212 5 39 00 11 22 • contact@autodrive.ma</div>
+            </div>
+            <div class="text-right">
+              <div class="font-mono text-sm font-bold text-blue-600">${r.reference}</div>
+              <div class="text-xs text-slate-500">Édité le ${TODAY}</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-4 text-xs">
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <div class="font-bold text-slate-500 uppercase mb-1">Locataire (Client)</div>
+              <div class="font-bold text-slate-900 text-sm">${u.firstName} ${u.lastName}</div>
+              <div>Email : ${u.email}</div>
+              <div>Tél : ${u.phone}</div>
+              <div>Permis : ${u.license || 'Vérifié au comptoir'}</div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <div class="font-bold text-slate-500 uppercase mb-1">Véhicule loué</div>
+              <div class="font-bold text-slate-900 text-sm">${v.brand} ${v.model} (${v.year})</div>
+              <div>Immatriculation : <strong>${v.plateNumber}</strong></div>
+              <div>Période : <strong>${r.startDate}</strong> au <strong>${r.endDate}</strong> (${r.daysCount} j)</div>
+              <div>Km départ : ${r.startMileage ?? '—'} | Km retour : ${r.endMileage ?? '—'}</div>
+            </div>
+          </div>
+
+          <table class="w-full text-xs border-collapse border border-slate-200">
+            <thead class="bg-slate-900 text-white">
+              <tr><th class="p-2 text-left">Désignation</th><th class="p-2 text-right">Détail</th><th class="p-2 text-right">Sous-total</th></tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">
+              <tr><td class="p-2 font-medium">Location véhicule (${v.brand} ${v.model})</td><td class="p-2 text-right">${r.daysCount} j × ${r.dailyPriceSnapshot} MAD</td><td class="p-2 text-right font-semibold">${formatMAD(quote.vehicleTotal)}</td></tr>
+              ${quote.optionDetails.map(o => `<tr><td class="p-2">Option : ${o.name}</td><td class="p-2 text-right">${o.price} MAD (${o.pricingType === 'PER_DAY' ? 'par jour' : 'forfait'})</td><td class="p-2 text-right">${formatMAD(o.subtotal)}</td></tr>`).join('')}
+              ${r.lateDays > 0 ? `<tr class="bg-amber-50"><td class="p-2 font-semibold text-amber-800">Pénalité de retard (+20% / RG-05)</td><td class="p-2 text-right text-amber-800">${r.lateDays} j × ${r.dailyPriceSnapshot} × 1.20</td><td class="p-2 text-right font-bold text-amber-800">${formatMAD(r.penaltyAmount)}</td></tr>` : ''}
+            </tbody>
+            <tfoot class="bg-slate-50 font-bold">
+              <tr><td colspan="2" class="p-2.5 text-right">TOTAL TTC</td><td class="p-2.5 text-right text-sm text-blue-600">${formatMAD(r.totalPrice)}</td></tr>
+              <tr><td colspan="2" class="p-2 text-right text-slate-600">Montant encaissé sur place (${r.paymentStatus})</td><td class="p-2 text-right">${formatMAD(r.amountPaid)}</td></tr>
+            </tfoot>
+          </table>
+
+          <div class="grid grid-cols-2 gap-6 pt-4 text-xs text-slate-500">
+            <div class="border-t border-slate-300 pt-2">Signature du Client (Lu et approuvé)</div>
+            <div class="border-t border-slate-300 pt-2">Cachet & Signature de l'Agence AutoDrive</div>
+          </div>
+
+          <div class="no-print flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">Fermer</button>
+            <button onclick="window.print()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700">Imprimer / Enregistrer en PDF</button>
+          </div>
+        </div>
+      `);
+    }
+
+    // -----------------------------------------------------------------------
+    // 8. VUE 3 : AGENT D'AGENCE (COMPTOIR)
+    // -----------------------------------------------------------------------
+    function renderAgentView() {
+      const pending = state.reservations.filter(r => r.status === 'EN_ATTENTE');
+      const toCheckout = state.reservations.filter(r => r.status === 'CONFIRMEE');
+      const toCheckin = state.reservations.filter(r => r.status === 'EN_COURS');
+
+      const tabs = [
+        { id: 'A_VALIDER', label: 'À valider', count: pending.length },
+        { id: 'CHECKOUT', label: 'Départs (Check-out)', count: toCheckout.length },
+        { id: 'CHECKIN', label: 'Retours (Check-in)', count: toCheckin.length },
+        { id: 'TOUTES', label: 'Toutes & Paiements', count: state.reservations.length },
+        { id: 'MAINTENANCE', label: 'Signaler maintenance', count: null }
+      ];
+
+      let content = '';
+      if (state.agentTab === 'MAINTENANCE') {
+        content = `
+          <div class="bg-white rounded-2xl border border-slate-200 p-6 max-w-xl">
+            <h2 class="text-lg font-bold text-slate-900 mb-1">Signaler un besoin de maintenance</h2>
+            <p class="text-xs text-slate-500 mb-4">Le ticket sera créé au statut SIGNALEE et transmis à l'Administrateur.</p>
+            <form onsubmit="submitAgentMaintenance(event)" class="space-y-3 text-sm">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Véhicule</label>
+                <select id="maint-veh" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+                  ${state.vehicles.filter(v => v.status !== 'ARCHIVE').map(v => `<option value="${v.id}">${v.brand} ${v.model} (${v.plateNumber})</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Type d'intervention</label>
+                <select id="maint-type" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+                  ${['VIDANGE','REVISION','REPARATION','CONTROLE_TECHNIQUE','PNEUS','CARROSSERIE','AUTRE'].map(t => `<option value="${t}">${t}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Description du problème</label>
+                <textarea id="maint-desc" required rows="3" placeholder="Ex: Voyant moteur allumé au retour..." class="w-full px-3 py-2 rounded-xl border border-slate-200"></textarea>
+              </div>
+              <button type="submit" class="px-5 py-2.5 rounded-xl bg-orange-600 text-white font-semibold hover:bg-orange-700">Envoyer le signalement</button>
+            </form>
+          </div>
+        `;
+      } else {
+        const list = state.agentTab === 'A_VALIDER' ? pending
+          : state.agentTab === 'CHECKOUT' ? toCheckout
+          : state.agentTab === 'CHECKIN' ? toCheckin
+          : state.reservations;
+
+        content = list.length === 0
+          ? `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">Aucune réservation dans cet onglet.</div>`
+          : `<div class="space-y-3">${list.map(r => {
+              const v = getVehicle(r.vehicleId);
+              const u = getUser(r.userId);
+              return `
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100">${r.reference}</span>
+                      ${statusBadge(r.status)} ${statusBadge(r.paymentStatus)}
+                    </div>
+                    <div class="font-bold text-slate-900">${v.brand} ${v.model} <span class="text-xs font-normal text-slate-500">(${v.plateNumber})</span> — Client : ${u.firstName} ${u.lastName}</div>
+                    <div class="text-xs text-slate-600">Dates : <strong>${r.startDate}</strong> → <strong>${r.endDate}</strong> • Total : <strong>${formatMAD(r.totalPrice)}</strong> (Encaissé : ${formatMAD(r.amountPaid)})</div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    ${r.status === 'EN_ATTENTE' ? `
+                      <button onclick="confirmReservation(${r.id})" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700">Confirmer</button>
+                      <button onclick="openRefusalModal(${r.id})" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100">Refuser</button>
+                    ` : ''}
+                    ${r.status === 'CONFIRMEE' ? `<button onclick="openCheckoutModal(${r.id})" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700">Effectuer Check-out</button>` : ''}
+                    ${r.status === 'EN_COURS' ? `<button onclick="openCheckinModal(${r.id})" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700">Effectuer Check-in</button>` : ''}
+                    <button onclick="openPaymentModal(${r.id})" class="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50">Paiement</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}</div>`;
+      }
+
+      return `
+        <div class="space-y-6">
+          <div>
+            <h1 class="text-2xl font-extrabold text-slate-900">Espace Agent d'Agence</h1>
+            <p class="text-sm text-slate-500">Validation des demandes, départs/retours véhicules, calcul des pénalités RG-05 et suivi des paiements sur place</p>
+          </div>
+          <div class="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+            ${tabs.map(t => `
+              <button onclick="state.agentTab='${t.id}'; renderAll();"
+                class="px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition ${
+                  state.agentTab === t.id ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                }">
+                <span>${t.label}</span>
+                ${t.count !== null ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] ${state.agentTab === t.id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'}">${t.count}</span>` : ''}
+              </button>
+            `).join('')}
+          </div>
+          ${content}
+        </div>
+      `;
+    }
+
+    function confirmReservation(id) {
+      const r = state.reservations.find(x => x.id === id);
+      r.status = 'CONFIRMEE';
+      renderAll();
+      showToast(`Réservation ${r.reference} confirmée !`, 'success');
+    }
+
+    function openRefusalModal(id) {
+      openModal(`
+        <div class="p-6 space-y-4">
+          <h2 class="text-lg font-bold text-slate-900">Refuser la demande</h2>
+          <p class="text-xs text-slate-500">Un motif obligatoire est requis pour informer le client.</p>
+          <textarea id="refusal-input" rows="3" placeholder="Ex: Permis non conforme ou véhicule immobilisé..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"></textarea>
+          <div class="flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">Annuler</button>
+            <button onclick="submitRefusal(${id})" class="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700">Confirmer le refus</button>
+          </div>
+        </div>
+      `, 'max-w-md');
+    }
+
+    function submitRefusal(id) {
+      const reason = document.getElementById('refusal-input').value.trim();
+      if (!reason) { showToast('Le motif de refus est obligatoire.', 'error'); return; }
+      const r = state.reservations.find(x => x.id === id);
+      r.status = 'REFUSEE';
+      r.refusalReason = reason;
+      closeModal();
+      renderAll();
+      showToast(`Demande ${r.reference} refusée.`, 'info');
+    }
+
+    function openCheckoutModal(id) {
+      const r = state.reservations.find(x => x.id === id);
+      const v = getVehicle(r.vehicleId);
+      openModal(`
+        <div class="p-6 space-y-4">
+          <h2 class="text-lg font-bold text-slate-900">Check-out (Départ) — ${r.reference}</h2>
+          <p class="text-xs text-slate-500">Véhicule : ${v.brand} ${v.model} (Km actuel : ${v.mileage} km)</p>
+          <div class="space-y-3 text-sm">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Kilométrage de départ</label>
+              <input id="co-km" type="number" value="${v.mileage}" min="${v.mileage}" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Notes d'état au départ</label>
+              <textarea id="co-notes" rows="2" placeholder="Carrosserie, niveau carburant..." class="w-full px-3 py-2 rounded-xl border border-slate-200">Carrosserie intacte, plein de carburant.</textarea>
+            </div>
+          </div>
+          <div class="flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">Annuler</button>
+            <button onclick="submitCheckout(${id})" class="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700">Valider le départ</button>
+          </div>
+        </div>
+      `, 'max-w-md');
+    }
+
+    function submitCheckout(id) {
+      const r = state.reservations.find(x => x.id === id);
+      const v = getVehicle(r.vehicleId);
+      const km = Number(document.getElementById('co-km').value);
+      if (km < v.mileage) { showToast(`Le kilométrage départ doit être ≥ ${v.mileage} km.`, 'error'); return; }
+      r.startMileage = km;
+      r.checkOutNotes = document.getElementById('co-notes').value;
+      r.status = 'EN_COURS';
+      v.status = 'LOUE';
+      closeModal();
+      renderAll();
+      showToast(`Check-out validé : ${v.brand} ${v.model} passé en statut LOUE.`, 'success');
+    }
+
+    function openCheckinModal(id) {
+      const r = state.reservations.find(x => x.id === id);
+      const v = getVehicle(r.vehicleId);
+      openModal(`
+        <div class="p-6 space-y-4">
+          <h2 class="text-lg font-bold text-slate-900">Check-in (Retour) — ${r.reference}</h2>
+          <p class="text-xs text-slate-500">Fin prévue : <strong>${r.endDate}</strong> • Km départ : <strong>${r.startMileage} km</strong></p>
+          <div class="space-y-3 text-sm">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Date de retour réelle</label>
+              <input id="ci-date" type="date" value="${TODAY}" onchange="previewCheckinPenalty(${id})" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Kilométrage retour (RG-07 : ≥ ${r.startMileage} km)</label>
+              <input id="ci-km" type="number" value="${r.startMileage + 320}" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            </div>
+            <div id="ci-penalty-preview" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs"></div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Observations au retour</label>
+              <textarea id="ci-notes" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200">Véhicule restitué en bon état.</textarea>
+            </div>
+          </div>
+          <div class="flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">Annuler</button>
+            <button onclick="submitCheckin(${id})" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700">Clôturer la location</button>
+          </div>
+        </div>
+      `, 'max-w-md');
+      previewCheckinPenalty(id);
+    }
+
+    function previewCheckinPenalty(id) {
+      const r = state.reservations.find(x => x.id === id);
+      const retDate = document.getElementById('ci-date').value;
+      const late = Math.max(0, diffDays(r.endDate, retDate));
+      const pen = late * r.dailyPriceSnapshot * 1.20;
+      const box = document.getElementById('ci-penalty-preview');
+      if (late > 0) {
+        box.className = 'p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800';
+        box.innerHTML = `<strong>Retard détecté (${late} jour(s)) — RG-05 :</strong> Pénalité +20% = <strong>${formatMAD(pen)}</strong>. Nouveau total : <strong>${formatMAD(r.basePrice + pen)}</strong>.`;
+      } else {
+        box.className = 'p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800';
+        box.innerHTML = `Retour dans les délais — aucune pénalité de retard. Total : <strong>${formatMAD(r.basePrice)}</strong>.`;
+      }
+    }
+
+    function submitCheckin(id) {
+      const r = state.reservations.find(x => x.id === id);
+      const v = getVehicle(r.vehicleId);
+      const retDate = document.getElementById('ci-date').value;
+      const endKm = Number(document.getElementById('ci-km').value);
+      if (endKm < r.startMileage) {
+        showToast(`Erreur RG-07 : Le kilométrage retour (${endKm}) doit être ≥ départ (${r.startMileage}).`, 'error');
+        return;
+      }
+      const late = Math.max(0, diffDays(r.endDate, retDate));
+      const pen = late * r.dailyPriceSnapshot * 1.20;
+      r.actualReturnDate = retDate;
+      r.endMileage = endKm;
+      r.lateDays = late;
+      r.penaltyAmount = pen;
+      r.totalPrice = r.basePrice + pen;
+      r.checkInNotes = document.getElementById('ci-notes').value;
+      r.status = 'TERMINEE';
+      if (r.paymentStatus === 'PAYE' && r.amountPaid < r.totalPrice) r.paymentStatus = 'PARTIELLEMENT_PAYE';
+      v.mileage = endKm;
+      v.status = 'DISPONIBLE';
+      closeModal();
+      renderAll();
+      showToast(`Check-in terminé ! Kilométrage mis à jour (${endKm} km).`, 'success');
+    }
+
+    function openPaymentModal(id) {
+      const r = state.reservations.find(x => x.id === id);
+      openModal(`
+        <div class="p-6 space-y-4">
+          <h2 class="text-lg font-bold text-slate-900">Paiement sur place — ${r.reference}</h2>
+          <p class="text-xs text-slate-500">Total dû : <strong>${formatMAD(r.totalPrice)}</strong> • Déjà encaissé : <strong>${formatMAD(r.amountPaid)}</strong></p>
+          <div class="space-y-3 text-sm">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Montant total encaissé (MAD)</label>
+              <input id="pay-amount" type="number" value="${r.totalPrice}" min="0" max="${r.totalPrice}" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            </div>
+          </div>
+          <div class="flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">Annuler</button>
+            <button onclick="submitPayment(${id})" class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700">Enregistrer</button>
+          </div>
+        </div>
+      `, 'max-w-md');
+    }
+
+    function submitPayment(id) {
+      const r = state.reservations.find(x => x.id === id);
+      const amt = Number(document.getElementById('pay-amount').value);
+      if (amt < 0 || amt > r.totalPrice) { showToast('Montant invalide.', 'error'); return; }
+      r.amountPaid = amt;
+      r.paymentStatus = amt === 0 ? 'NON_PAYE' : (amt >= r.totalPrice ? 'PAYE' : 'PARTIELLEMENT_PAYE');
+      closeModal();
+      renderAll();
+      showToast(`Paiement mis à jour : ${r.paymentStatus} (${formatMAD(amt)}).`, 'success');
+    }
+
+    function submitAgentMaintenance(e) {
+      e.preventDefault();
+      state.maintenances.unshift({
+        id: state.nextMaintId++,
+        vehicleId: Number(document.getElementById('maint-veh').value),
+        reportedById: 2,
+        type: document.getElementById('maint-type').value,
+        description: document.getElementById('maint-desc').value,
+        startDate: null, endDate: null, cost: null, status: 'SIGNALEE'
+      });
+      renderAll();
+      showToast('Signalement de maintenance envoyé à l\'Administrateur.', 'success');
+    }
+
+    // -----------------------------------------------------------------------
+    // 9. VUE 4 : ADMINISTRATEUR (GÉRANT)
+    // -----------------------------------------------------------------------
+    function renderAdminView() {
+      const tabs = [
+        { id: 'KPI', label: 'Tableau de bord (KPIs)' },
+        { id: 'PARC', label: 'Parc automobile' },
+        { id: 'MAINTENANCES', label: 'Maintenances' },
+        { id: 'USERS_OPTIONS', label: 'Utilisateurs & Options' }
+      ];
+
+      let content = '';
+      if (state.adminTab === 'KPI') {
+        const validRes = state.reservations.filter(r => !['REFUSEE', 'ANNULEE'].includes(r.status));
+        const estRev = validRes.reduce((s, r) => s + r.totalPrice, 0);
+        const colRev = validRes.reduce((s, r) => s + r.amountPaid, 0);
+        const activeVehs = state.vehicles.filter(v => v.status !== 'ARCHIVE');
+        const rentedCount = activeVehs.filter(v => v.status === 'LOUE').length;
+        const occRate = activeVehs.length ? Math.round((rentedCount / activeVehs.length) * 100) : 0;
+        const lateCount = state.reservations.filter(r => r.lateDays > 0 || (r.status === 'EN_COURS' && r.endDate < TODAY)).length;
+        const maintOpen = state.maintenances.filter(m => ['SIGNALEE', 'PLANIFIEE', 'EN_COURS'].includes(m.status)).length;
+
+        const statuses = ['EN_ATTENTE', 'CONFIRMEE', 'EN_COURS', 'TERMINEE', 'REFUSEE', 'ANNULEE'];
+        const maxStatus = Math.max(1, ...statuses.map(s => state.reservations.filter(r => r.status === s).length));
+
+        content = `
+          <div class="space-y-6">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div class="bg-white p-5 rounded-2xl border border-slate-200">
+                <div class="text-xs font-semibold text-slate-500">Chiffre d'affaires estimé</div>
+                <div class="text-2xl font-extrabold text-slate-900 mt-1">${formatMAD(estRev)}</div>
+                <div class="text-xs text-emerald-600 font-medium mt-1">Encaissé : ${formatMAD(colRev)}</div>
+              </div>
+              <div class="bg-white p-5 rounded-2xl border border-slate-200">
+                <div class="text-xs font-semibold text-slate-500">Taux d'occupation du parc</div>
+                <div class="text-2xl font-extrabold text-blue-600 mt-1">${occRate}%</div>
+                <div class="text-xs text-slate-500 mt-1">${rentedCount} loué(s) sur ${activeVehs.length} actifs</div>
+              </div>
+              <div class="bg-white p-5 rounded-2xl border border-slate-200">
+                <div class="text-xs font-semibold text-slate-500">Locations & Retards</div>
+                <div class="text-2xl font-extrabold text-slate-900 mt-1">${state.reservations.length}</div>
+                <div class="text-xs text-rose-600 font-medium mt-1">${lateCount} retard(s) détecté(s)</div>
+              </div>
+              <div class="bg-white p-5 rounded-2xl border border-slate-200">
+                <div class="text-xs font-semibold text-slate-500">Maintenances actives</div>
+                <div class="text-2xl font-extrabold text-orange-600 mt-1">${maintOpen}</div>
+                <div class="text-xs text-slate-500 mt-1">Signalées / Planifiées / En cours</div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <!-- Graphique barres réservations -->
+              <div class="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
+                <h3 class="font-bold text-sm text-slate-900">Répartition des réservations par statut</h3>
+                <div class="space-y-2.5">
+                  ${statuses.map(s => {
+                    const cnt = state.reservations.filter(r => r.status === s).length;
+                    const pct = Math.round((cnt / maxStatus) * 100);
+                    return `
+                      <div class="flex items-center gap-3 text-xs">
+                        <div class="w-28 font-medium text-slate-600">${s}</div>
+                        <div class="flex-1 bg-slate-100 rounded-full h-2.5 overflow-hidden">
+                          <div class="bg-blue-600 h-full rounded-full" style="width:${pct}%"></div>
+                        </div>
+                        <div class="w-6 text-right font-bold text-slate-900">${cnt}</div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+
+              <!-- État du parc -->
+              <div class="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
+                <h3 class="font-bold text-sm text-slate-900">État du parc automobile</h3>
+                <div class="grid grid-cols-2 gap-3 pt-2">
+                  ${['DISPONIBLE','LOUE','MAINTENANCE','ARCHIVE'].map(st => `
+                    <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+                      ${statusBadge(st)}
+                      <span class="text-xl font-extrabold text-slate-900">${state.vehicles.filter(v => v.status === st).length}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.adminTab === 'PARC') {
+        content = `
+          <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            <div class="p-4 border-b border-slate-200 flex items-center justify-between">
+              <h2 class="font-bold text-slate-900">Gestion du parc (${state.vehicles.length} véhicules)</h2>
+              <button onclick="openAddVehicleModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700">+ Ajouter un véhicule</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
+                  <tr><th class="p-3.5">Véhicule</th><th class="p-3.5">Plaque</th><th class="p-3.5">Tarif/j</th><th class="p-3.5">Km</th><th class="p-3.5">Statut</th><th class="p-3.5 text-right">Actions</th></tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${state.vehicles.map(v => `
+                    <tr class="hover:bg-slate-50">
+                      <td class="p-3.5 font-semibold text-slate-900">${v.brand} ${v.model} <span class="text-slate-400 font-normal">(${v.category})</span></td>
+                      <td class="p-3.5 font-mono">${v.plateNumber}</td>
+                      <td class="p-3.5 font-bold text-blue-600">${v.dailyPrice} MAD</td>
+                      <td class="p-3.5">${v.mileage.toLocaleString('fr-FR')} km</td>
+                      <td class="p-3.5">${statusBadge(v.status)}</td>
+                      <td class="p-3.5 text-right">
+                        ${v.status !== 'ARCHIVE' ? `<button onclick="archiveVehicle(${v.id})" class="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-rose-50 hover:text-rose-600">Archiver</button>` : '<span class="text-slate-400">Archivé</span>'}
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      } else if (state.adminTab === 'MAINTENANCES') {
+        content = `
+          <div class="space-y-3">
+            ${state.maintenances.map(m => {
+              const v = getVehicle(m.vehicleId);
+              return `
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div class="space-y-1">
+                    <div class="flex items-center gap-2">${statusBadge(m.status)} <span class="text-xs font-bold text-slate-700">${m.type}</span></div>
+                    <div class="font-bold text-slate-900">${v.brand} ${v.model} (${v.plateNumber})</div>
+                    <p class="text-xs text-slate-600">${m.description}</p>
+                    <p class="text-xs text-slate-500">Dates : ${m.startDate ? `${m.startDate} → ${m.endDate}` : 'Non planifiées'} • Coût : ${m.cost ? formatMAD(m.cost) : '—'}</p>
+                  </div>
+                  <div class="flex gap-2">
+                    ${m.status === 'SIGNALEE' ? `<button onclick="planMaintenance(${m.id})" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700">Planifier (3j)</button>` : ''}
+                    ${m.status === 'PLANIFIEE' ? `<button onclick="updateMaintStatus(${m.id}, 'EN_COURS')" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-orange-600 text-white">Démarrer</button>` : ''}
+                    ${m.status === 'EN_COURS' ? `<button onclick="updateMaintStatus(${m.id}, 'TERMINEE')" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white">Terminer</button>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      } else {
+        content = `
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+              <h3 class="font-bold text-slate-900">Comptes utilisateurs</h3>
+              ${state.users.map(u => `
+                <div class="flex items-center justify-between py-2.5 border-b border-slate-100 last:border-0 text-xs">
+                  <div>
+                    <div class="font-bold text-slate-900">${u.firstName} ${u.lastName} <span class="ml-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${u.role}</span></div>
+                    <div class="text-slate-500">${u.email}</div>
+                  </div>
+                  <button onclick="toggleUserActive(${u.id})" class="px-3 py-1 rounded-full font-semibold ${u.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">
+                    ${u.isActive ? 'Actif' : 'Inactif'}
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+              <h3 class="font-bold text-slate-900">Options facturables</h3>
+              ${state.options.map(o => `
+                <div class="flex items-center justify-between py-2.5 border-b border-slate-100 last:border-0 text-xs">
+                  <div>
+                    <div class="font-bold text-slate-900">${o.name}</div>
+                    <div class="text-slate-500">${o.price} MAD (${o.pricingType === 'PER_DAY' ? 'Par jour' : 'Forfait'})</div>
+                  </div>
+                  <button onclick="o.isActive=!o.isActive; renderAll();" class="px-3 py-1 rounded-full font-semibold ${o.isActive ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-500'}">
+                    ${o.isActive ? 'Active' : 'Désactivée'}
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="space-y-6">
+          <div>
+            <h1 class="text-2xl font-extrabold text-slate-900">Tableau de bord Administrateur</h1>
+            <p class="text-sm text-slate-500">Pilotage financier (BF-20), gestion du parc, planification des maintenances et administration des comptes</p>
+          </div>
+          <div class="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+            ${tabs.map(t => `
+              <button onclick="state.adminTab='${t.id}'; renderAll();"
+                class="px-3.5 py-2 rounded-xl text-xs font-semibold transition ${
+                  state.adminTab === t.id ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                }">
+                ${t.label}
+              </button>
+            `).join('')}
+          </div>
+          ${content}
+        </div>
+      `;
+    }
+
+    function openAddVehicleModal() {
+      openModal(`
+        <div class="p-6 space-y-4">
+          <h2 class="text-lg font-bold text-slate-900">Ajouter un véhicule au parc</h2>
+          <form onsubmit="submitNewVehicle(event)" class="space-y-3 text-sm">
+            <div class="grid grid-cols-2 gap-3">
+              <input id="nv-brand" required placeholder="Marque (ex: Toyota)" class="px-3 py-2 rounded-xl border border-slate-200" />
+              <input id="nv-model" required placeholder="Modèle (ex: Yaris)" class="px-3 py-2 rounded-xl border border-slate-200" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <input id="nv-plate" required placeholder="Plaque (ex: 55120-A-40)" class="px-3 py-2 rounded-xl border border-slate-200" />
+              <input id="nv-price" required type="number" placeholder="Tarif/jour (MAD)" class="px-3 py-2 rounded-xl border border-slate-200" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <select id="nv-cat" class="px-3 py-2 rounded-xl border border-slate-200 bg-white">
+                <option value="CITADINE">CITADINE</option><option value="BERLINE">BERLINE</option><option value="SUV">SUV</option><option value="UTILITAIRE">UTILITAIRE</option><option value="LUXE">LUXE</option>
+              </select>
+              <select id="nv-fuel" class="px-3 py-2 rounded-xl border border-slate-200 bg-white">
+                <option value="ESSENCE">ESSENCE</option><option value="DIESEL">DIESEL</option><option value="HYBRIDE">HYBRIDE</option><option value="ELECTRIQUE">ELECTRIQUE</option>
+              </select>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">Annuler</button>
+              <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700">Ajouter</button>
+            </div>
+          </form>
+        </div>
+      `, 'max-w-md');
+    }
+
+    function submitNewVehicle(e) {
+      e.preventDefault();
+      state.vehicles.unshift({
+        id: state.nextVehicleId++,
+        brand: document.getElementById('nv-brand').value,
+        model: document.getElementById('nv-model').value,
+        year: 2025,
+        plateNumber: document.getElementById('nv-plate').value,
+        category: document.getElementById('nv-cat').value,
+        fuelType: document.getElementById('nv-fuel').value,
+        transmission: 'AUTOMATIQUE', seats: 5,
+        dailyPrice: Number(document.getElementById('nv-price').value),
+        mileage: 0, status: 'DISPONIBLE', color: '#2563eb',
+        description: 'Nouveau véhicule ajouté au parc AutoDrive.'
+      });
+      closeModal();
+      renderAll();
+      showToast('Véhicule ajouté au catalogue !', 'success');
+    }
+
+    function archiveVehicle(id) {
+      const hasActive = state.reservations.some(r => r.vehicleId === id && ['CONFIRMEE', 'EN_COURS'].includes(r.status));
+      if (hasActive) {
+        showToast('Archivage bloqué : ce véhicule a une réservation confirmée ou en cours.', 'error');
+        return;
+      }
+      getVehicle(id).status = 'ARCHIVE';
+      renderAll();
+      showToast('Véhicule archivé.', 'info');
+    }
+
+    function planMaintenance(id) {
+      const m = state.maintenances.find(x => x.id === id);
+      m.startDate = '2026-12-27';
+      m.endDate = '2026-12-29';
+      m.cost = 1200;
+      m.status = 'PLANIFIEE';
+      renderAll();
+      showToast('Maintenance planifiée (27→29 déc.) : créneau bloqué sur le catalogue.', 'success');
+    }
+
+    function updateMaintStatus(id, newStatus) {
+      const m = state.maintenances.find(x => x.id === id);
+      const v = getVehicle(m.vehicleId);
+      m.status = newStatus;
+      if (newStatus === 'EN_COURS') v.status = 'MAINTENANCE';
+      if (newStatus === 'TERMINEE' && v.status === 'MAINTENANCE') v.status = 'DISPONIBLE';
+      renderAll();
+      showToast(`Maintenance passée à ${newStatus}.`, 'success');
+    }
+
+    function toggleUserActive(id) {
+      if (id === 1) { showToast('Impossible de désactiver votre propre compte Admin.', 'error'); return; }
+      const u = getUser(id);
+      u.isActive = !u.isActive;
+      renderAll();
+      showToast(`Compte ${u.firstName} ${u.isActive ? 'activé' : 'désactivé'}.`, 'info');
+    }
+
+    // -----------------------------------------------------------------------
+    // 10. RENDU GLOBAL
+    // -----------------------------------------------------------------------
+    function renderAll() {
+      renderRoleSwitcher();
+      renderHeader();
+      const root = document.getElementById('app-root');
+      if (state.role === 'VISITEUR') root.innerHTML = renderCatalogueView();
+      else if (state.role === 'CLIENT') root.innerHTML = renderClientView();
+      else if (state.role === 'AGENT') root.innerHTML = renderAgentView();
+      else root.innerHTML = renderAdminView();
+    }
+
+    window.addEventListener('DOMContentLoaded', renderAll);
+  </script>
+</body>
+</html>

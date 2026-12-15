@@ -1,0 +1,257 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum Role {
+  CLIENT
+  AGENT
+  ADMIN
+}
+
+enum VehicleCategory {
+  CITADINE
+  BERLINE
+  SUV
+  UTILITAIRE
+  LUXE
+}
+
+enum FuelType {
+  ESSENCE
+  DIESEL
+  HYBRIDE
+  ELECTRIQUE
+}
+
+enum Transmission {
+  MANUELLE
+  AUTOMATIQUE
+}
+
+enum VehicleStatus {
+  DISPONIBLE
+  LOUE
+  MAINTENANCE
+  ARCHIVE
+}
+
+enum PricingType {
+  PER_DAY // Facturé par jour de location
+  FIXED   // Forfait unique pour toute la location
+}
+
+enum ReservationStatus {
+  EN_ATTENTE
+  CONFIRMEE
+  REFUSEE
+  ANNULEE
+  EN_COURS
+  TERMINEE
+}
+
+enum PaymentStatus {
+  NON_PAYE
+  PARTIELLEMENT_PAYE
+  PAYE
+}
+
+enum MaintenanceType {
+  VIDANGE
+  REVISION
+  REPARATION
+  CONTROLE_TECHNIQUE
+  PNEUS
+  CARROSSERIE
+  AUTRE
+}
+
+enum MaintenanceStatus {
+  SIGNALEE  // Signalée par un Agent (dates encore optionnelles)
+  PLANIFIEE // Planifiée par l'Admin (bloque les réservations)
+  EN_COURS  // Véhicule en atelier (bloque les réservations)
+  TERMINEE
+  ANNULEE
+}
+
+// ==========================================
+// MODELS
+// ==========================================
+
+model User {
+  id                  Int      @id @default(autoincrement())
+  email               String   @unique
+  passwordHash        String   @map("password_hash")
+  firstName           String   @map("first_name")
+  lastName            String   @map("last_name")
+  phone               String?
+  driverLicenseNumber String?  @map("driver_license_number")
+  role                Role     @default(CLIENT)
+  isActive            Boolean  @default(true) @map("is_active")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  reservations           Reservation[] @relation("ClientReservations")
+  validatedReservations  Reservation[] @relation("ValidatedReservations")
+  checkedOutReservations Reservation[] @relation("CheckedOutReservations")
+  checkedInReservations  Reservation[] @relation("CheckedInReservations")
+  reportedMaintenances   Maintenance[] @relation("ReportedMaintenances")
+
+  @@index([role, isActive])
+  @@map("users")
+}
+
+model Vehicle {
+  id           Int             @id @default(autoincrement())
+  brand        String
+  model        String
+  year         Int
+  plateNumber  String          @unique @map("plate_number")
+  category     VehicleCategory
+  fuelType     FuelType        @map("fuel_type")
+  transmission Transmission
+  seats        Int             @default(5)
+  dailyPrice   Decimal         @map("daily_price") @db.Decimal(10, 2)
+  mileage      Int             @default(0)
+  status       VehicleStatus   @default(DISPONIBLE)
+  imageUrl     String?         @map("image_url")
+  description  String?         @db.Text
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+
+  // Relations
+  reservations Reservation[]
+  maintenances Maintenance[]
+
+  @@index([status, category, dailyPrice])
+  @@index([fuelType, transmission])
+  @@map("vehicles")
+}
+
+model Option {
+  id          Int         @id @default(autoincrement())
+  name        String      @unique
+  description String?
+  price       Decimal     @db.Decimal(10, 2)
+  pricingType PricingType @default(PER_DAY) @map("pricing_type")
+  isActive    Boolean     @default(true) @map("is_active")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  reservationOptions ReservationOption[]
+
+  @@map("options")
+}
+
+model Reservation {
+  id        Int    @id @default(autoincrement())
+  reference String @unique // Ex: RES-2026-0001 (affiché sur l'UI et le contrat PDF)
+
+  // Clés étrangères principales
+  userId    Int @map("user_id")
+  vehicleId Int @map("vehicle_id")
+
+  // Dates calendaires (YYYY-MM-DD)
+  startDate        DateTime  @map("start_date") @db.Date
+  endDate          DateTime  @map("end_date") @db.Date
+  actualReturnDate DateTime? @map("actual_return_date") @db.Date
+
+  // Cycle de vie (RG-06)
+  status ReservationStatus @default(EN_ATTENTE)
+
+  // Tarification & Snapshots (RG-03, RG-05)
+  dailyPriceSnapshot Decimal @map("daily_price_snapshot") @db.Decimal(10, 2)
+  daysCount          Int     @map("days_count")
+  optionsTotal       Decimal @default(0) @map("options_total") @db.Decimal(10, 2)
+  basePrice          Decimal @map("base_price") @db.Decimal(10, 2)
+  lateDays           Int     @default(0) @map("late_days")
+  penaltyAmount      Decimal @default(0) @map("penalty_amount") @db.Decimal(10, 2)
+  totalPrice         Decimal @map("total_price") @db.Decimal(10, 2)
+
+  // Paiement sur place (aucun paiement en ligne)
+  paymentStatus PaymentStatus @default(NON_PAYE) @map("payment_status")
+  amountPaid    Decimal       @default(0) @map("amount_paid") @db.Decimal(10, 2)
+
+  // Validation / Refus / Annulation
+  refusalReason      String?   @map("refusal_reason") @db.Text
+  cancellationReason String?   @map("cancellation_reason") @db.Text
+  cancelledAt        DateTime? @map("cancelled_at")
+  validatedById      Int?      @map("validated_by_id")
+  validatedAt        DateTime? @map("validated_at")
+
+  // Check-out (Départ) & Check-in (Retour - RG-07)
+  checkedOutAt   DateTime? @map("checked_out_at")
+  checkedOutById Int?      @map("checked_out_by_id")
+  startMileage   Int?      @map("start_mileage")
+  checkOutNotes  String?   @map("check_out_notes") @db.Text
+
+  checkedInAt   DateTime? @map("checked_in_at")
+  checkedInById Int?      @map("checked_in_by_id")
+  endMileage    Int?      @map("end_mileage")
+  checkInNotes  String?   @map("check_in_notes") @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user         User    @relation("ClientReservations", fields: [userId], references: [id], onDelete: Restrict)
+  vehicle      Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  validatedBy  User?   @relation("ValidatedReservations", fields: [validatedById], references: [id], onDelete: SetNull)
+  checkedOutBy User?   @relation("CheckedOutReservations", fields: [checkedOutById], references: [id], onDelete: SetNull)
+  checkedInBy  User?   @relation("CheckedInReservations", fields: [checkedInById], references: [id], onDelete: SetNull)
+
+  options ReservationOption[]
+
+  @@index([vehicleId, status, startDate, endDate])
+  @@index([userId, status])
+  @@index([status, endDate])
+  @@map("reservations")
+}
+
+model ReservationOption {
+  id                  Int         @id @default(autoincrement())
+  reservationId       Int         @map("reservation_id")
+  optionId            Int         @map("option_id")
+  unitPriceSnapshot   Decimal     @map("unit_price_snapshot") @db.Decimal(10, 2)
+  pricingTypeSnapshot PricingType @map("pricing_type_snapshot")
+  subtotal            Decimal     @db.Decimal(10, 2)
+
+  // Relations
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  option      Option      @relation(fields: [optionId], references: [id], onDelete: Restrict)
+
+  @@unique([reservationId, optionId])
+  @@map("reservation_options")
+}
+
+model Maintenance {
+  id           Int               @id @default(autoincrement())
+  vehicleId    Int               @map("vehicle_id")
+  reportedById Int               @map("reported_by_id")
+  type         MaintenanceType
+  description  String            @db.Text
+  startDate    DateTime?         @map("start_date") @db.Date
+  endDate      DateTime?         @map("end_date") @db.Date
+  cost         Decimal?          @db.Decimal(10, 2)
+  status       MaintenanceStatus @default(SIGNALEE)
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+
+  // Relations
+  vehicle    Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  reportedBy User    @relation("ReportedMaintenances", fields: [reportedById], references: [id], onDelete: Restrict)
+
+  @@index([vehicleId, status, startDate, endDate])
+  @@index([status, startDate])
+  @@map("maintenances")
+}
