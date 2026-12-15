@@ -1,0 +1,21 @@
+# Dépendances
+node_modules/
+
+# Variables d'environnement (on garde uniquement .env.example)
+.env
+.env.*
+!.env.example
+
+# Builds & caches (Vue / Vite)
+dist/
+.vite/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Éditeurs & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
