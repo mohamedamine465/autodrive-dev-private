@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '@/views/HomeView.vue'
 import LoginView from '@/views/LoginView.vue'
 import RegisterView from '@/views/RegisterView.vue'
+import ProfileView from '@/views/ProfileView.vue'
 import AgentDashboardView from '@/views/AgentDashboardView.vue'
 import AdminDashboardView from '@/views/AdminDashboardView.vue'
 import NotFoundView from '@/views/NotFoundView.vue'
@@ -26,6 +27,12 @@ const router = createRouter({
       name: 'register',
       component: RegisterView,
       meta: { guestOnly: true },
+    },
+    {
+      path: '/profile',
+      name: 'profile',
+      component: ProfileView,
+      meta: { requiresAuth: true, roles: ['CLIENT', 'AGENT', 'ADMIN'] },
     },
     {
       path: '/agent',

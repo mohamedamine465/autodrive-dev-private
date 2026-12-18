@@ -83,6 +83,17 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  async function updateProfile(payload) {
+    const { data } = await api.patch('/auth/me', payload)
+    setUser(data.user)
+    return data.user
+  }
+
+  async function updatePassword(payload) {
+    const { data } = await api.patch('/auth/me/password', payload)
+    return data
+  }
+
   function logout() {
     setSession(null, null)
   }
@@ -100,6 +111,8 @@ export const useAuthStore = defineStore('auth', () => {
     register,
     login,
     fetchMe,
+    updateProfile,
+    updatePassword,
     logout,
   }
 })
