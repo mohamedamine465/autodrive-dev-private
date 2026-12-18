@@ -66,6 +66,39 @@ async function authenticate(req, res, next) {
   return next();
 }
 
+async function optionalAuthenticate(req, res, next) {
+  req.user = null;
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return next();
+  }
+
+  const token = authHeader.slice(7).trim();
+  if (!token) {
+    return next();
+  }
+
+  try {
+    const decoded = verifyToken(token);
+    const userId = Number(decoded?.userId);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return next();
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (user && user.isActive) {
+      req.user = sanitizeUser(user);
+    }
+  } catch {
+    req.user = null;
+  }
+
+  return next();
+}
+
 function authorize(...allowedRoles) {
   return (req, res, next) => {
     if (!req.user || !allowedRoles.includes(req.user.role)) {
@@ -81,5 +114,6 @@ function authorize(...allowedRoles) {
 
 module.exports = {
   authenticate,
+  optionalAuthenticate,
   authorize,
 };
