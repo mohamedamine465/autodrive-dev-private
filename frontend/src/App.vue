@@ -1,25 +1,40 @@
 <script setup>
-import { RouterLink, RouterView } from 'vue-router'
+import { onMounted } from 'vue'
+import { RouterView } from 'vue-router'
+import Navbar from '@/components/Navbar.vue'
+import { useAuthStore } from '@/stores/auth'
+
+const authStore = useAuthStore()
+
+onMounted(() => {
+  if (authStore.token) {
+    authStore.fetchMe().catch(() => {})
+  }
+})
 </script>
 
 <template>
   <div class="app-shell">
-    <header class="topbar">
-      <div class="container topbar-inner">
-        <RouterLink to="/" class="brand">
-          <span class="brand-mark">AD</span>
-          <span>AutoDrive</span>
-          <span class="brand-tag">Gestion d’Agence</span>
-        </RouterLink>
-        <nav style="display: flex; align-items: center; gap: 0.75rem">
-          <RouterLink to="/" class="btn btn-outline">Accueil</RouterLink>
-          <RouterLink to="/register" class="btn btn-primary">Inscription</RouterLink>
-        </nav>
-      </div>
-    </header>
+    <Navbar />
 
     <main class="main-content">
       <div class="container">
+        <div
+          v-if="authStore.flashError"
+          class="alert alert-error alert-dismissible"
+          role="alert"
+        >
+          <span><strong>{{ authStore.flashError }}</strong></span>
+          <button
+            type="button"
+            class="alert-close"
+            aria-label="Fermer l’alerte"
+            @click="authStore.clearFlashError()"
+          >
+            &times;
+          </button>
+        </div>
+
         <RouterView />
       </div>
     </main>

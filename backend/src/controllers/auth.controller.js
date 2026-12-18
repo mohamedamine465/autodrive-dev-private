@@ -128,6 +128,63 @@ async function register(req, res) {
   });
 }
 
+async function login(req, res) {
+  const { email, password } = req.body || {};
+
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (!normalizedEmail || typeof password !== 'string' || !password) {
+    throw new ApiError(
+      401,
+      'INVALID_CREDENTIALS',
+      'Adresse email ou mot de passe incorrect.'
+    );
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { email: normalizedEmail },
+  });
+
+  if (!user) {
+    throw new ApiError(
+      401,
+      'INVALID_CREDENTIALS',
+      'Adresse email ou mot de passe incorrect.'
+    );
+  }
+
+  const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
+  if (!isPasswordValid) {
+    throw new ApiError(
+      401,
+      'INVALID_CREDENTIALS',
+      'Adresse email ou mot de passe incorrect.'
+    );
+  }
+
+  if (user.isActive === false) {
+    throw new ApiError(
+      403,
+      'ACCOUNT_DISABLED',
+      'Votre compte a été désactivé. Veuillez contacter l’administrateur de l’agence.'
+    );
+  }
+
+  const token = signToken({ userId: user.id, role: user.role });
+
+  return res.status(200).json({
+    token,
+    user: sanitizeUser(user),
+  });
+}
+
+async function me(req, res) {
+  return res.status(200).json({
+    user: req.user,
+  });
+}
+
 module.exports = {
   register,
+  login,
+  me,
 };

@@ -1,6 +1,6 @@
 <script setup>
 import { reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
@@ -174,5 +174,10 @@ async function handleSubmit() {
         {{ loading ? 'Création du compte...' : 'Créer mon compte' }}
       </button>
     </form>
+
+    <div class="auth-footer">
+      Déjà inscrit ?
+      <RouterLink to="/login">Se connecter</RouterLink>
+    </div>
   </section>
 </template>
