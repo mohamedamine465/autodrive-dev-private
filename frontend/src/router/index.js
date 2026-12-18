@@ -5,6 +5,7 @@ import RegisterView from '@/views/RegisterView.vue'
 import ProfileView from '@/views/ProfileView.vue'
 import AgentDashboardView from '@/views/AgentDashboardView.vue'
 import AdminDashboardView from '@/views/AdminDashboardView.vue'
+import AdminUsersView from '@/views/AdminUsersView.vue'
 import NotFoundView from '@/views/NotFoundView.vue'
 import { useAuthStore } from '@/stores/auth'
 
@@ -44,6 +45,12 @@ const router = createRouter({
       path: '/admin',
       name: 'admin-dashboard',
       component: AdminDashboardView,
+      meta: { requiresAuth: true, roles: ['ADMIN'] },
+    },
+    {
+      path: '/admin/users',
+      name: 'admin-users',
+      component: AdminUsersView,
       meta: { requiresAuth: true, roles: ['ADMIN'] },
     },
     {

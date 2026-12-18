@@ -1,4 +1,5 @@
 <script setup>
+import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 const authStore = useAuthStore()
@@ -11,13 +12,27 @@ const authStore = useAuthStore()
       Tableau de bord Administrateur
     </h1>
     <p class="page-subtitle">
-      Bienvenue <strong>{{ authStore.user?.firstName }} {{ authStore.user?.lastName }}</strong>. Les indicateurs de performance (KPIs), la gestion du parc et des maintenances seront enrichis aux Sprints 2 et 3.
+      Bienvenue <strong>{{ authStore.user?.firstName }} {{ authStore.user?.lastName }}</strong>. Gérez les accès de votre équipe et pilotez l’activité de l’agence.
     </p>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.5rem">
+      <RouterLink to="/admin/users" class="btn btn-primary">
+        Gérer les comptes utilisateurs
+      </RouterLink>
+      <RouterLink to="/agent" class="btn btn-outline">
+        Accéder à l’espace Agent
+      </RouterLink>
+    </div>
 
     <div class="feature-grid">
       <div class="feature-box">
         <h3>Comptes utilisateurs</h3>
-        <p>Administration des accès Clients, Agents et Administrateurs de l’agence.</p>
+        <p style="margin-bottom: 0.75rem">
+          Création des comptes Agents/Admins, modification des rôles et activation/désactivation.
+        </p>
+        <RouterLink to="/admin/users" class="btn btn-outline btn-sm">
+          Ouvrir la gestion des comptes →
+        </RouterLink>
       </div>
       <div class="feature-box">
         <h3>Parc automobile</h3>
