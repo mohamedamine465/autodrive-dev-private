@@ -12,11 +12,14 @@ const authStore = useAuthStore()
       Tableau de bord Administrateur
     </h1>
     <p class="page-subtitle">
-      Bienvenue <strong>{{ authStore.user?.firstName }} {{ authStore.user?.lastName }}</strong>. Gérez les accès de votre équipe et pilotez l’activité de l’agence.
+      Bienvenue <strong>{{ authStore.user?.firstName }} {{ authStore.user?.lastName }}</strong>. Gérez le parc automobile, les options de location et les accès de votre équipe.
     </p>
 
     <div style="display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.5rem">
-      <RouterLink to="/admin/users" class="btn btn-primary">
+      <RouterLink to="/admin/vehicles" class="btn btn-primary">
+        Gérer le parc automobile
+      </RouterLink>
+      <RouterLink to="/admin/users" class="btn btn-outline">
         Gérer les comptes utilisateurs
       </RouterLink>
       <RouterLink to="/agent" class="btn btn-outline">
@@ -26,6 +29,15 @@ const authStore = useAuthStore()
 
     <div class="feature-grid">
       <div class="feature-box">
+        <h3>Parc automobile</h3>
+        <p style="margin-bottom: 0.75rem">
+          Ajout et modification des véhicules, suivi des tarifs journaliers et archivage sécurisé.
+        </p>
+        <RouterLink to="/admin/vehicles" class="btn btn-outline btn-sm">
+          Ouvrir le parc automobile →
+        </RouterLink>
+      </div>
+      <div class="feature-box">
         <h3>Comptes utilisateurs</h3>
         <p style="margin-bottom: 0.75rem">
           Création des comptes Agents/Admins, modification des rôles et activation/désactivation.
@@ -33,10 +45,6 @@ const authStore = useAuthStore()
         <RouterLink to="/admin/users" class="btn btn-outline btn-sm">
           Ouvrir la gestion des comptes →
         </RouterLink>
-      </div>
-      <div class="feature-box">
-        <h3>Parc automobile</h3>
-        <p>Gestion des véhicules, tarifs journaliers et archivage sécurisé (Sprint 2).</p>
       </div>
       <div class="feature-box">
         <h3>KPIs &amp; Maintenances</h3>

@@ -450,9 +450,395 @@ async function getVehicleAvailability(req, res) {
   });
 }
 
+async function createVehicle(req, res) {
+  const {
+    brand,
+    model,
+    year,
+    plateNumber,
+    category,
+    fuelType,
+    transmission,
+    seats,
+    dailyPrice,
+    mileage,
+    imageUrl,
+    description,
+    status,
+  } = req.body || {};
+
+  const details = [];
+
+  const trimmedBrand = typeof brand === 'string' ? brand.trim() : '';
+  if (!trimmedBrand) {
+    details.push({ field: 'brand', message: 'La marque du véhicule est requise.' });
+  }
+
+  const trimmedModel = typeof model === 'string' ? model.trim() : '';
+  if (!trimmedModel) {
+    details.push({ field: 'model', message: 'Le modèle du véhicule est requis.' });
+  }
+
+  const parsedYear = Number(year);
+  if (!Number.isInteger(parsedYear) || parsedYear < 1990 || parsedYear > 2100) {
+    details.push({ field: 'year', message: 'L’année doit être un entier valide (1990-2100).' });
+  }
+
+  const normalizedPlate = typeof plateNumber === 'string' ? plateNumber.trim().toUpperCase() : '';
+  if (!normalizedPlate) {
+    details.push({ field: 'plateNumber', message: 'L’immatriculation est requise.' });
+  }
+
+  if (!CATEGORIES.includes(category)) {
+    details.push({
+      field: 'category',
+      message: `La catégorie doit être l’une des valeurs : ${CATEGORIES.join(', ')}.`,
+    });
+  }
+
+  if (!FUEL_TYPES.includes(fuelType)) {
+    details.push({
+      field: 'fuelType',
+      message: `Le carburant doit être l’une des valeurs : ${FUEL_TYPES.join(', ')}.`,
+    });
+  }
+
+  if (!TRANSMISSIONS.includes(transmission)) {
+    details.push({
+      field: 'transmission',
+      message: `La transmission doit être l’une des valeurs : ${TRANSMISSIONS.join(', ')}.`,
+    });
+  }
+
+  let parsedSeats = 5;
+  if (seats !== undefined && seats !== null && seats !== '') {
+    parsedSeats = Number(seats);
+    if (!Number.isInteger(parsedSeats) || parsedSeats < 1) {
+      details.push({ field: 'seats', message: 'Le nombre de places doit être un entier positif.' });
+    }
+  }
+
+  const parsedDailyPrice = Number(dailyPrice);
+  if (dailyPrice === undefined || dailyPrice === null || dailyPrice === '' || Number.isNaN(parsedDailyPrice) || parsedDailyPrice <= 0) {
+    details.push({ field: 'dailyPrice', message: 'Le tarif journalier doit être supérieur à 0.' });
+  }
+
+  let parsedMileage = 0;
+  if (mileage !== undefined && mileage !== null && mileage !== '') {
+    parsedMileage = Number(mileage);
+    if (!Number.isInteger(parsedMileage) || parsedMileage < 0) {
+      details.push({ field: 'mileage', message: 'Le kilométrage doit être un entier supérieur ou égal à 0.' });
+    }
+  }
+
+  if (imageUrl !== undefined && imageUrl !== null && typeof imageUrl !== 'string') {
+    details.push({ field: 'imageUrl', message: 'L’URL de l’image doit être une chaîne de caractères.' });
+  }
+
+  if (description !== undefined && description !== null && typeof description !== 'string') {
+    details.push({ field: 'description', message: 'La description doit être une chaîne de caractères.' });
+  }
+
+  let resolvedStatus = 'DISPONIBLE';
+  if (status !== undefined && status !== null && status !== '') {
+    if (!VEHICLE_STATUSES.includes(status)) {
+      details.push({
+        field: 'status',
+        message: `Le statut doit être l’une des valeurs : ${VEHICLE_STATUSES.join(', ')}.`,
+      });
+    } else {
+      resolvedStatus = status;
+    }
+  }
+
+  if (details.length > 0) {
+    throw new ApiError(
+      400,
+      'VALIDATION_ERROR',
+      'Les données du véhicule sont invalides.',
+      details
+    );
+  }
+
+  const existingPlate = await prisma.vehicle.findUnique({
+    where: { plateNumber: normalizedPlate },
+  });
+
+  if (existingPlate) {
+    throw new ApiError(
+      409,
+      'PLATE_ALREADY_EXISTS',
+      'Un véhicule possède déjà cette plaque d’immatriculation.'
+    );
+  }
+
+  let vehicle;
+  try {
+    vehicle = await prisma.vehicle.create({
+      data: {
+        brand: trimmedBrand,
+        model: trimmedModel,
+        year: parsedYear,
+        plateNumber: normalizedPlate,
+        category,
+        fuelType,
+        transmission,
+        seats: parsedSeats,
+        dailyPrice: parsedDailyPrice,
+        mileage: parsedMileage,
+        status: resolvedStatus,
+        imageUrl: typeof imageUrl === 'string' && imageUrl.trim() ? imageUrl.trim() : null,
+        description: typeof description === 'string' && description.trim() ? description.trim() : null,
+      },
+    });
+  } catch (err) {
+    if (err && err.code === 'P2002') {
+      throw new ApiError(
+        409,
+        'PLATE_ALREADY_EXISTS',
+        'Un véhicule possède déjà cette plaque d’immatriculation.'
+      );
+    }
+    throw err;
+  }
+
+  return res.status(201).json(serializeVehicle(vehicle));
+}
+
+async function updateVehicle(req, res) {
+  const vehicleId = parseVehicleId(req.params.id);
+
+  const existingVehicle = await prisma.vehicle.findUnique({
+    where: { id: vehicleId },
+  });
+
+  if (!existingVehicle) {
+    throw new ApiError(
+      404,
+      'VEHICLE_NOT_FOUND',
+      'Véhicule introuvable.'
+    );
+  }
+
+  const {
+    brand,
+    model,
+    year,
+    plateNumber,
+    category,
+    fuelType,
+    transmission,
+    seats,
+    dailyPrice,
+    mileage,
+    imageUrl,
+    description,
+    status,
+  } = req.body || {};
+
+  const details = [];
+  const updateData = {};
+
+  if (brand !== undefined) {
+    const trimmed = typeof brand === 'string' ? brand.trim() : '';
+    if (!trimmed) details.push({ field: 'brand', message: 'La marque ne peut pas être vide.' });
+    else updateData.brand = trimmed;
+  }
+
+  if (model !== undefined) {
+    const trimmed = typeof model === 'string' ? model.trim() : '';
+    if (!trimmed) details.push({ field: 'model', message: 'Le modèle ne peut pas être vide.' });
+    else updateData.model = trimmed;
+  }
+
+  if (year !== undefined) {
+    const parsedYear = Number(year);
+    if (!Number.isInteger(parsedYear) || parsedYear < 1990 || parsedYear > 2100) {
+      details.push({ field: 'year', message: 'L’année doit être un entier valide (1990-2100).' });
+    } else {
+      updateData.year = parsedYear;
+    }
+  }
+
+  if (plateNumber !== undefined) {
+    const normalizedPlate = typeof plateNumber === 'string' ? plateNumber.trim().toUpperCase() : '';
+    if (!normalizedPlate) {
+      details.push({ field: 'plateNumber', message: 'L’immatriculation ne peut pas être vide.' });
+    } else {
+      updateData.plateNumber = normalizedPlate;
+    }
+  }
+
+  if (category !== undefined) {
+    if (!CATEGORIES.includes(category)) {
+      details.push({ field: 'category', message: `Catégorie invalide (${CATEGORIES.join(', ')}).` });
+    } else {
+      updateData.category = category;
+    }
+  }
+
+  if (fuelType !== undefined) {
+    if (!FUEL_TYPES.includes(fuelType)) {
+      details.push({ field: 'fuelType', message: `Carburant invalide (${FUEL_TYPES.join(', ')}).` });
+    } else {
+      updateData.fuelType = fuelType;
+    }
+  }
+
+  if (transmission !== undefined) {
+    if (!TRANSMISSIONS.includes(transmission)) {
+      details.push({ field: 'transmission', message: `Transmission invalide (${TRANSMISSIONS.join(', ')}).` });
+    } else {
+      updateData.transmission = transmission;
+    }
+  }
+
+  if (seats !== undefined) {
+    const parsedSeats = Number(seats);
+    if (!Number.isInteger(parsedSeats) || parsedSeats < 1) {
+      details.push({ field: 'seats', message: 'Le nombre de places doit être un entier positif.' });
+    } else {
+      updateData.seats = parsedSeats;
+    }
+  }
+
+  if (dailyPrice !== undefined) {
+    const parsedPrice = Number(dailyPrice);
+    if (dailyPrice === null || dailyPrice === '' || Number.isNaN(parsedPrice) || parsedPrice <= 0) {
+      details.push({ field: 'dailyPrice', message: 'Le tarif journalier doit être supérieur à 0.' });
+    } else {
+      updateData.dailyPrice = parsedPrice;
+    }
+  }
+
+  if (mileage !== undefined) {
+    const parsedMileage = Number(mileage);
+    if (!Number.isInteger(parsedMileage) || parsedMileage < 0) {
+      details.push({ field: 'mileage', message: 'Le kilométrage doit être un entier >= 0.' });
+    } else {
+      updateData.mileage = parsedMileage;
+    }
+  }
+
+  if (imageUrl !== undefined) {
+    if (imageUrl !== null && typeof imageUrl !== 'string') {
+      details.push({ field: 'imageUrl', message: 'L’URL de l’image est invalide.' });
+    } else {
+      updateData.imageUrl = typeof imageUrl === 'string' && imageUrl.trim() ? imageUrl.trim() : null;
+    }
+  }
+
+  if (description !== undefined) {
+    if (description !== null && typeof description !== 'string') {
+      details.push({ field: 'description', message: 'La description est invalide.' });
+    } else {
+      updateData.description =
+        typeof description === 'string' && description.trim() ? description.trim() : null;
+    }
+  }
+
+  if (status !== undefined) {
+    if (!VEHICLE_STATUSES.includes(status)) {
+      details.push({ field: 'status', message: `Statut invalide (${VEHICLE_STATUSES.join(', ')}).` });
+    } else {
+      updateData.status = status;
+    }
+  }
+
+  if (details.length > 0) {
+    throw new ApiError(
+      400,
+      'VALIDATION_ERROR',
+      'Les données de mise à jour du véhicule sont invalides.',
+      details
+    );
+  }
+
+  if (Object.keys(updateData).length === 0) {
+    throw new ApiError(
+      400,
+      'VALIDATION_ERROR',
+      'Aucun champ à mettre à jour n’a été fourni.'
+    );
+  }
+
+  if (updateData.plateNumber && updateData.plateNumber !== existingVehicle.plateNumber) {
+    const duplicate = await prisma.vehicle.findUnique({
+      where: { plateNumber: updateData.plateNumber },
+    });
+    if (duplicate) {
+      throw new ApiError(
+        409,
+        'PLATE_ALREADY_EXISTS',
+        'Un autre véhicule possède déjà cette plaque d’immatriculation.'
+      );
+    }
+  }
+
+  let updated;
+  try {
+    updated = await prisma.vehicle.update({
+      where: { id: vehicleId },
+      data: updateData,
+    });
+  } catch (err) {
+    if (err && err.code === 'P2002') {
+      throw new ApiError(
+        409,
+        'PLATE_ALREADY_EXISTS',
+        'Un autre véhicule possède déjà cette plaque d’immatriculation.'
+      );
+    }
+    throw err;
+  }
+
+  return res.status(200).json(serializeVehicle(updated));
+}
+
+async function archiveVehicle(req, res) {
+  const vehicleId = parseVehicleId(req.params.id);
+
+  const existingVehicle = await prisma.vehicle.findUnique({
+    where: { id: vehicleId },
+  });
+
+  if (!existingVehicle) {
+    throw new ApiError(
+      404,
+      'VEHICLE_NOT_FOUND',
+      'Véhicule introuvable.'
+    );
+  }
+
+  const activeReservationsCount = await prisma.reservation.count({
+    where: {
+      vehicleId,
+      status: { in: ACTIVE_RESERVATION_STATUSES },
+    },
+  });
+
+  if (activeReservationsCount > 0) {
+    throw new ApiError(
+      422,
+      'VEHICLE_HAS_ACTIVE_RESERVATIONS',
+      'Impossible d’archiver ce véhicule : des réservations actives ou à venir y sont rattachées.'
+    );
+  }
+
+  const archived = await prisma.vehicle.update({
+    where: { id: vehicleId },
+    data: { status: 'ARCHIVE' },
+  });
+
+  return res.status(200).json(serializeVehicle(archived));
+}
+
 module.exports = {
   serializeVehicle,
   listVehicles,
   getVehicleById,
   getVehicleAvailability,
+  createVehicle,
+  updateVehicle,
+  archiveVehicle,
 };
