@@ -2,6 +2,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import api from '@/services/api'
 
+const activeTab = ref('VEHICLES')
+
 const vehicles = ref([])
 const loading = ref(false)
 const listError = ref('')
@@ -50,6 +52,25 @@ const archiveTarget = ref(null)
 const archiving = ref(false)
 const archiveError = ref('')
 
+// Options de location (S2-04)
+const options = ref([])
+const loadingOptions = ref(false)
+const optionsError = ref('')
+const showOptionModal = ref(false)
+const editingOptionId = ref(null)
+const savingOption = ref(false)
+const optionModalError = ref('')
+const optionModalErrorDetails = ref([])
+const togglingOptionId = ref(null)
+
+const optionForm = reactive({
+  name: '',
+  description: '',
+  price: '',
+  pricingType: 'PER_DAY',
+  isActive: true,
+})
+
 const categoryLabels = {
   CITADINE: 'Citadine',
   BERLINE: 'Berline',
@@ -77,6 +98,11 @@ const statusLabels = {
   ARCHIVE: 'Archivé',
 }
 
+const pricingTypeLabels = {
+  PER_DAY: 'Par jour de location',
+  FIXED: 'Forfait fixe',
+}
+
 const displayTotalPages = computed(() => Math.max(1, meta.totalPages))
 
 function statusBadgeClass(status) {
@@ -88,6 +114,15 @@ function statusBadgeClass(status) {
 
 function formatNumber(val) {
   return new Intl.NumberFormat('fr-MA').format(Number(val || 0))
+}
+
+function switchTab(tab) {
+  activeTab.value = tab
+  actionSuccess.value = ''
+  actionError.value = ''
+  if (tab === 'OPTIONS' && options.value.length === 0) {
+    fetchOptions()
+  }
 }
 
 async function fetchVehicles() {
@@ -273,8 +308,127 @@ async function confirmArchive() {
   }
 }
 
+// Gestion des options (S2-04)
+async function fetchOptions() {
+  loadingOptions.value = true
+  optionsError.value = ''
+  try {
+    const { data } = await api.get('/options', {
+      params: { includeInactive: 'true' },
+    })
+    options.value = Array.isArray(data) ? data : data.data || []
+  } catch (err) {
+    optionsError.value =
+      err.response?.data?.error?.message ||
+      'Impossible de charger les options de location.'
+  } finally {
+    loadingOptions.value = false
+  }
+}
+
+function openCreateOptionModal() {
+  editingOptionId.value = null
+  optionModalError.value = ''
+  optionModalErrorDetails.value = []
+  optionForm.name = ''
+  optionForm.description = ''
+  optionForm.price = ''
+  optionForm.pricingType = 'PER_DAY'
+  optionForm.isActive = true
+  showOptionModal.value = true
+}
+
+function openEditOptionModal(opt) {
+  editingOptionId.value = opt.id
+  optionModalError.value = ''
+  optionModalErrorDetails.value = []
+  optionForm.name = opt.name
+  optionForm.description = opt.description || ''
+  optionForm.price = opt.price
+  optionForm.pricingType = opt.pricingType
+  optionForm.isActive = opt.isActive
+  showOptionModal.value = true
+}
+
+function closeOptionModal() {
+  showOptionModal.value = false
+}
+
+async function handleOptionSubmit() {
+  optionModalError.value = ''
+  optionModalErrorDetails.value = []
+
+  const clientErrors = []
+  if (!optionForm.name.trim()) clientErrors.push('Le libellé de l’option est obligatoire.')
+  if (optionForm.price === '' || optionForm.price === null || Number(optionForm.price) < 0) {
+    clientErrors.push('Le tarif doit être un nombre supérieur ou égal à 0.')
+  }
+
+  if (clientErrors.length > 0) {
+    optionModalError.value = 'Veuillez corriger les champs suivants :'
+    optionModalErrorDetails.value = clientErrors
+    return
+  }
+
+  savingOption.value = true
+  try {
+    const payload = {
+      name: optionForm.name.trim(),
+      description: optionForm.description.trim() || null,
+      price: Number(optionForm.price),
+      pricingType: optionForm.pricingType,
+      isActive: Boolean(optionForm.isActive),
+    }
+
+    if (editingOptionId.value) {
+      await api.patch(`/options/${editingOptionId.value}`, payload)
+      actionSuccess.value = `L’option « ${payload.name} » a été mise à jour.`
+    } else {
+      await api.post('/options', payload)
+      actionSuccess.value = `L’option « ${payload.name} » a été créée.`
+    }
+
+    showOptionModal.value = false
+    await fetchOptions()
+  } catch (err) {
+    const apiError = err.response?.data?.error
+    if (apiError) {
+      optionModalError.value = apiError.message || 'Erreur lors de l’enregistrement de l’option.'
+      optionModalErrorDetails.value = Array.isArray(apiError.details)
+        ? apiError.details.map((d) => (typeof d === 'string' ? d : d.message)).filter(Boolean)
+        : []
+    } else {
+      optionModalError.value = 'Impossible de joindre le serveur.'
+    }
+  } finally {
+    savingOption.value = false
+  }
+}
+
+async function handleToggleOption(opt) {
+  actionSuccess.value = ''
+  actionError.value = ''
+  togglingOptionId.value = opt.id
+  try {
+    const { data } = await api.patch(`/options/${opt.id}`, {
+      isActive: !opt.isActive,
+    })
+    opt.isActive = data.isActive
+    actionSuccess.value = data.isActive
+      ? `L’option « ${opt.name} » a été activée.`
+      : `L’option « ${opt.name} » a été désactivée.`
+  } catch (err) {
+    actionError.value =
+      err.response?.data?.error?.message ||
+      'Impossible de modifier le statut de l’option.'
+  } finally {
+    togglingOptionId.value = null
+  }
+}
+
 onMounted(() => {
   fetchVehicles()
+  fetchOptions()
 })
 </script>
 
@@ -282,13 +436,46 @@ onMounted(() => {
   <div>
     <div class="admin-header">
       <div>
-        <h1 class="page-title">Gestion du parc automobile</h1>
+        <h1 class="page-title">Gestion du parc &amp; des options</h1>
         <p class="page-subtitle" style="margin-bottom: 0">
-          Administrez les véhicules de l’agence, leurs caractéristiques, tarifs et statuts.
+          Administrez la flotte automobile de l’agence ainsi que les options complémentaires de location.
         </p>
       </div>
-      <button type="button" class="btn btn-primary" @click="openCreateModal">
+      <button
+        v-if="activeTab === 'VEHICLES'"
+        type="button"
+        class="btn btn-primary"
+        @click="openCreateModal"
+      >
         + Ajouter un véhicule
+      </button>
+      <button
+        v-else
+        type="button"
+        class="btn btn-primary"
+        @click="openCreateOptionModal"
+      >
+        + Nouvelle option
+      </button>
+    </div>
+
+    <!-- Onglets Véhicules / Options -->
+    <div class="tabs-bar">
+      <button
+        type="button"
+        class="tab-btn"
+        :class="{ active: activeTab === 'VEHICLES' }"
+        @click="switchTab('VEHICLES')"
+      >
+        Véhicules du parc ({{ meta.total }})
+      </button>
+      <button
+        type="button"
+        class="tab-btn"
+        :class="{ active: activeTab === 'OPTIONS' }"
+        @click="switchTab('OPTIONS')"
+      >
+        Options de location ({{ options.length }})
       </button>
     </div>
 
@@ -302,179 +489,258 @@ onMounted(() => {
       <button type="button" class="alert-close" @click="actionError = ''">&times;</button>
     </div>
 
-    <!-- Barre de filtres -->
-    <section class="card" style="margin-bottom: 1.25rem; padding: 1.25rem">
-      <form class="fleet-filters" @submit.prevent="applyFilters">
-        <div class="form-group">
-          <label class="form-label" for="fleet-search">Recherche</label>
-          <input
-            id="fleet-search"
-            v-model="filters.search"
-            type="text"
-            class="form-input"
-            placeholder="Marque, modèle ou immatriculation..."
-          />
+    <!-- ==================== ONGLET 1 : VÉHICULES ==================== -->
+    <template v-if="activeTab === 'VEHICLES'">
+      <section class="card" style="margin-bottom: 1.25rem; padding: 1.25rem">
+        <form class="fleet-filters" @submit.prevent="applyFilters">
+          <div class="form-group">
+            <label class="form-label" for="fleet-search">Recherche</label>
+            <input
+              id="fleet-search"
+              v-model="filters.search"
+              type="text"
+              class="form-input"
+              placeholder="Marque, modèle ou immatriculation..."
+            />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="fleet-category">Catégorie</label>
+            <select
+              id="fleet-category"
+              v-model="filters.category"
+              class="form-select"
+              @change="applyFilters"
+            >
+              <option value="">Toutes</option>
+              <option value="CITADINE">Citadine</option>
+              <option value="BERLINE">Berline</option>
+              <option value="SUV">SUV</option>
+              <option value="UTILITAIRE">Utilitaire</option>
+              <option value="LUXE">Luxe</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="fleet-fuel">Carburant</label>
+            <select
+              id="fleet-fuel"
+              v-model="filters.fuelType"
+              class="form-select"
+              @change="applyFilters"
+            >
+              <option value="">Tous</option>
+              <option value="ESSENCE">Essence</option>
+              <option value="DIESEL">Diesel</option>
+              <option value="HYBRIDE">Hybride</option>
+              <option value="ELECTRIQUE">Électrique</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="fleet-status">Statut (inclut Archivé)</label>
+            <select
+              id="fleet-status"
+              v-model="filters.status"
+              class="form-select"
+              @change="applyFilters"
+            >
+              <option value="">Tous les statuts</option>
+              <option value="DISPONIBLE">Disponible</option>
+              <option value="LOUE">Loué</option>
+              <option value="MAINTENANCE">Maintenance</option>
+              <option value="ARCHIVE">Archivé</option>
+            </select>
+          </div>
+
+          <div class="filter-btns">
+            <button type="submit" class="btn btn-primary">Filtrer</button>
+            <button type="button" class="btn btn-outline" @click="resetFilters">
+              Réinitialiser
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card" style="padding: 0; overflow: hidden">
+        <div v-if="listError" class="alert alert-error" style="margin: 1.25rem">
+          <strong>{{ listError }}</strong>
         </div>
 
-        <div class="form-group">
-          <label class="form-label" for="fleet-category">Catégorie</label>
-          <select
-            id="fleet-category"
-            v-model="filters.category"
-            class="form-select"
-            @change="applyFilters"
-          >
-            <option value="">Toutes</option>
-            <option value="CITADINE">Citadine</option>
-            <option value="BERLINE">Berline</option>
-            <option value="SUV">SUV</option>
-            <option value="UTILITAIRE">Utilitaire</option>
-            <option value="LUXE">Luxe</option>
-          </select>
+        <div class="table-wrapper">
+          <table class="fleet-table">
+            <thead>
+              <tr>
+                <th>Véhicule</th>
+                <th>Immatriculation</th>
+                <th>Caractéristiques</th>
+                <th>Kilométrage</th>
+                <th>Tarif / jour</th>
+                <th>Statut</th>
+                <th style="text-align: right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="loading">
+                <td colspan="7" class="empty-cell">Chargement du parc automobile...</td>
+              </tr>
+              <tr v-else-if="vehicles.length === 0">
+                <td colspan="7" class="empty-cell">
+                  Aucun véhicule enregistré pour ces critères.
+                </td>
+              </tr>
+              <tr v-for="v in vehicles" :key="v.id">
+                <td>
+                  <strong>{{ v.brand }} {{ v.model }}</strong>
+                  <div class="sub-cell">Année {{ v.year }}</div>
+                </td>
+                <td>
+                  <span class="plate-badge">{{ v.plateNumber }}</span>
+                </td>
+                <td>
+                  <div>{{ categoryLabels[v.category] || v.category }} • {{ v.seats }} pl.</div>
+                  <div class="sub-cell">
+                    {{ fuelLabels[v.fuelType] || v.fuelType }} •
+                    {{ transmissionLabels[v.transmission] || v.transmission }}
+                  </div>
+                </td>
+                <td>{{ formatNumber(v.mileage) }} km</td>
+                <td>
+                  <strong>{{ formatNumber(v.dailyPrice) }} MAD</strong>
+                </td>
+                <td>
+                  <span :class="statusBadgeClass(v.status)">
+                    {{ statusLabels[v.status] || v.status }}
+                  </span>
+                </td>
+                <td style="text-align: right">
+                  <div class="row-actions">
+                    <button
+                      type="button"
+                      class="btn btn-outline btn-sm"
+                      @click="openEditModal(v)"
+                    >
+                      Modifier
+                    </button>
+                    <button
+                      v-if="v.status !== 'ARCHIVE'"
+                      type="button"
+                      class="btn btn-danger-outline btn-sm"
+                      @click="openArchiveConfirm(v)"
+                    >
+                      Archiver
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
 
-        <div class="form-group">
-          <label class="form-label" for="fleet-fuel">Carburant</label>
-          <select
-            id="fleet-fuel"
-            v-model="filters.fuelType"
-            class="form-select"
-            @change="applyFilters"
-          >
-            <option value="">Tous</option>
-            <option value="ESSENCE">Essence</option>
-            <option value="DIESEL">Diesel</option>
-            <option value="HYBRIDE">Hybride</option>
-            <option value="ELECTRIQUE">Électrique</option>
-          </select>
+        <div class="pagination-bar">
+          <span class="pagination-info">
+            Total : <strong>{{ meta.total }}</strong> véhicule{{ meta.total > 1 ? 's' : '' }} • Page
+            <strong>{{ meta.page }}</strong> sur <strong>{{ displayTotalPages }}</strong>
+          </span>
+          <div style="display: flex; gap: 0.5rem">
+            <button
+              type="button"
+              class="btn btn-outline btn-sm"
+              :disabled="meta.page <= 1 || loading"
+              @click="changePage(meta.page - 1)"
+            >
+              ← Précédent
+            </button>
+            <button
+              type="button"
+              class="btn btn-outline btn-sm"
+              :disabled="meta.page >= displayTotalPages || loading"
+              @click="changePage(meta.page + 1)"
+            >
+              Suivant →
+            </button>
+          </div>
+        </div>
+      </section>
+    </template>
+
+    <!-- ==================== ONGLET 2 : OPTIONS DE LOCATION ==================== -->
+    <template v-else>
+      <section class="card" style="padding: 0; overflow: hidden">
+        <div v-if="optionsError" class="alert alert-error" style="margin: 1.25rem">
+          <strong>{{ optionsError }}</strong>
         </div>
 
-        <div class="form-group">
-          <label class="form-label" for="fleet-status">Statut (inclut Archivé)</label>
-          <select
-            id="fleet-status"
-            v-model="filters.status"
-            class="form-select"
-            @change="applyFilters"
-          >
-            <option value="">Tous les statuts</option>
-            <option value="DISPONIBLE">Disponible</option>
-            <option value="LOUE">Loué</option>
-            <option value="MAINTENANCE">Maintenance</option>
-            <option value="ARCHIVE">Archivé</option>
-          </select>
-        </div>
-
-        <div class="filter-btns">
-          <button type="submit" class="btn btn-primary">Filtrer</button>
-          <button type="button" class="btn btn-outline" @click="resetFilters">
-            Réinitialiser
-          </button>
-        </div>
-      </form>
-    </section>
-
-    <!-- Tableau du parc -->
-    <section class="card" style="padding: 0; overflow: hidden">
-      <div v-if="listError" class="alert alert-error" style="margin: 1.25rem">
-        <strong>{{ listError }}</strong>
-      </div>
-
-      <div class="table-wrapper">
-        <table class="fleet-table">
-          <thead>
-            <tr>
-              <th>Véhicule</th>
-              <th>Immatriculation</th>
-              <th>Caractéristiques</th>
-              <th>Kilométrage</th>
-              <th>Tarif / jour</th>
-              <th>Statut</th>
-              <th style="text-align: right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-if="loading">
-              <td colspan="7" class="empty-cell">Chargement du parc automobile...</td>
-            </tr>
-            <tr v-else-if="vehicles.length === 0">
-              <td colspan="7" class="empty-cell">
-                Aucun véhicule enregistré pour ces critères.
-              </td>
-            </tr>
-            <tr v-for="v in vehicles" :key="v.id">
-              <td>
-                <strong>{{ v.brand }} {{ v.model }}</strong>
-                <div class="sub-cell">Année {{ v.year }}</div>
-              </td>
-              <td>
-                <span class="plate-badge">{{ v.plateNumber }}</span>
-              </td>
-              <td>
-                <div>{{ categoryLabels[v.category] || v.category }} • {{ v.seats }} pl.</div>
-                <div class="sub-cell">
-                  {{ fuelLabels[v.fuelType] || v.fuelType }} •
-                  {{ transmissionLabels[v.transmission] || v.transmission }}
-                </div>
-              </td>
-              <td>{{ formatNumber(v.mileage) }} km</td>
-              <td>
-                <strong>{{ formatNumber(v.dailyPrice) }} MAD</strong>
-              </td>
-              <td>
-                <span :class="statusBadgeClass(v.status)">
-                  {{ statusLabels[v.status] || v.status }}
-                </span>
-              </td>
-              <td style="text-align: right">
-                <div class="row-actions">
-                  <button
-                    type="button"
-                    class="btn btn-outline btn-sm"
-                    @click="openEditModal(v)"
+        <div class="table-wrapper">
+          <table class="fleet-table">
+            <thead>
+              <tr>
+                <th>Option</th>
+                <th>Description</th>
+                <th>Mode de facturation</th>
+                <th>Tarif</th>
+                <th>Statut</th>
+                <th style="text-align: right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="loadingOptions">
+                <td colspan="6" class="empty-cell">Chargement des options...</td>
+              </tr>
+              <tr v-else-if="options.length === 0">
+                <td colspan="6" class="empty-cell">
+                  Aucune option de location configurée.
+                </td>
+              </tr>
+              <tr v-for="opt in options" :key="opt.id">
+                <td>
+                  <strong>{{ opt.name }}</strong>
+                </td>
+                <td>{{ opt.description || '—' }}</td>
+                <td>
+                  <span
+                    class="badge"
+                    :class="opt.pricingType === 'PER_DAY' ? 'badge-blue' : 'badge-purple'"
                   >
-                    Modifier
-                  </button>
-                  <button
-                    v-if="v.status !== 'ARCHIVE'"
-                    type="button"
-                    class="btn btn-danger-outline btn-sm"
-                    @click="openArchiveConfirm(v)"
-                  >
-                    Archiver
-                  </button>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="pagination-bar">
-        <span class="pagination-info">
-          Total : <strong>{{ meta.total }}</strong> véhicule{{ meta.total > 1 ? 's' : '' }} • Page
-          <strong>{{ meta.page }}</strong> sur <strong>{{ displayTotalPages }}</strong>
-        </span>
-        <div style="display: flex; gap: 0.5rem">
-          <button
-            type="button"
-            class="btn btn-outline btn-sm"
-            :disabled="meta.page <= 1 || loading"
-            @click="changePage(meta.page - 1)"
-          >
-            ← Précédent
-          </button>
-          <button
-            type="button"
-            class="btn btn-outline btn-sm"
-            :disabled="meta.page >= displayTotalPages || loading"
-            @click="changePage(meta.page + 1)"
-          >
-            Suivant →
-          </button>
+                    {{ pricingTypeLabels[opt.pricingType] || opt.pricingType }}
+                  </span>
+                </td>
+                <td>
+                  <strong>{{ formatNumber(opt.price) }} MAD</strong>
+                  <span class="sub-cell" style="margin-left: 0.25rem">
+                    {{ opt.pricingType === 'PER_DAY' ? '/ jour' : 'forfait' }}
+                  </span>
+                </td>
+                <td>
+                  <span v-if="opt.isActive" class="badge badge-emerald">Active</span>
+                  <span v-else class="badge badge-slate">Inactive</span>
+                </td>
+                <td style="text-align: right">
+                  <div class="row-actions">
+                    <button
+                      type="button"
+                      class="btn btn-outline btn-sm"
+                      @click="openEditOptionModal(opt)"
+                    >
+                      Modifier
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      :class="opt.isActive ? 'btn-danger-outline' : 'btn-outline'"
+                      :disabled="togglingOptionId === opt.id"
+                      @click="handleToggleOption(opt)"
+                    >
+                      {{ opt.isActive ? 'Désactiver' : 'Activer' }}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
-      </div>
-    </section>
+      </section>
+    </template>
 
     <!-- Modale Ajout / Modification Véhicule -->
     <div
@@ -728,6 +994,107 @@ onMounted(() => {
         </div>
       </div>
     </div>
+
+    <!-- Modale Création / Édition d'Option -->
+    <div
+      v-if="showOptionModal"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      @click.self="closeOptionModal"
+    >
+      <div class="modal-card card" style="max-width: 520px">
+        <div class="modal-header">
+          <h2 class="modal-title">
+            {{ editingOptionId ? 'Modifier l’option' : 'Créer une option de location' }}
+          </h2>
+          <button type="button" class="alert-close" @click="closeOptionModal">&times;</button>
+        </div>
+
+        <div v-if="optionModalError" class="alert alert-error" role="alert">
+          <div><strong>{{ optionModalError }}</strong></div>
+          <ul v-if="optionModalErrorDetails.length" class="alert-list">
+            <li v-for="(d, idx) in optionModalErrorDetails" :key="idx">{{ d }}</li>
+          </ul>
+        </div>
+
+        <form class="form-grid" @submit.prevent="handleOptionSubmit" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="opt-name">Libellé de l’option *</label>
+            <input
+              id="opt-name"
+              v-model="optionForm.name"
+              type="text"
+              class="form-input"
+              placeholder="Ex : Porte-bagages toit"
+              required
+            />
+          </div>
+
+          <div class="form-grid form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="opt-price">Tarif (MAD) *</label>
+              <input
+                id="opt-price"
+                v-model="optionForm.price"
+                type="number"
+                min="0"
+                step="0.01"
+                class="form-input"
+                placeholder="Ex : 50"
+                required
+              />
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="opt-type">Mode de facturation *</label>
+              <select id="opt-type" v-model="optionForm.pricingType" class="form-select">
+                <option value="PER_DAY">Par jour (PER_DAY)</option>
+                <option value="FIXED">Forfait fixe (FIXED)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="opt-desc">Description</label>
+            <textarea
+              id="opt-desc"
+              v-model="optionForm.description"
+              rows="2"
+              class="form-input"
+              placeholder="Précisions affichées au client lors de la réservation..."
+            ></textarea>
+          </div>
+
+          <div class="form-group">
+            <label class="checkbox-label">
+              <input v-model="optionForm.isActive" type="checkbox" />
+              <span>Option active (proposée aux clients)</span>
+            </label>
+          </div>
+
+          <div class="modal-actions">
+            <button
+              type="button"
+              class="btn btn-outline"
+              :disabled="savingOption"
+              @click="closeOptionModal"
+            >
+              Annuler
+            </button>
+            <button type="submit" class="btn btn-primary" :disabled="savingOption">
+              {{
+                savingOption
+                  ? 'Enregistrement...'
+                  : editingOptionId
+                    ? 'Enregistrer'
+                    : 'Créer l’option'
+              }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -738,7 +1105,45 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  margin-bottom: 1.5rem;
+  margin-bottom: 1.15rem;
+}
+
+.tabs-bar {
+  display: flex;
+  gap: 0.45rem;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 1.25rem;
+}
+
+.tab-btn {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 0.65rem 1rem;
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.tab-btn:hover {
+  color: var(--text);
+}
+
+.tab-btn.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+.checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
 }
 
 .fleet-filters {
