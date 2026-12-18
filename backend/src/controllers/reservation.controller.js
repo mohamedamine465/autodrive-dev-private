@@ -1,9 +1,57 @@
 const prisma = require('../lib/prisma');
 const { ApiError } = require('../utils/apiError');
-const { parseUtcDate, formatDateOnly, diffDaysUtc } = require('../utils/dateUtils');
+const { sanitizeUser } = require('../utils/sanitizeUser');
+const { serializeVehicle } = require('./vehicle.controller');
+const {
+  parseUtcDate,
+  formatDateOnly,
+  diffDaysUtc,
+  getTodayUtcString,
+} = require('../utils/dateUtils');
+
+const ACTIVE_RESERVATION_STATUSES = ['EN_ATTENTE', 'CONFIRMEE', 'EN_COURS'];
+const BLOCKING_MAINTENANCE_STATUSES = ['PLANIFIEE', 'EN_COURS'];
 
 function roundAmount(value) {
   return Number(Number(value).toFixed(2));
+}
+
+function serializeReservation(reservation) {
+  if (!reservation) return null;
+
+  const serialized = {
+    ...reservation,
+    startDate: formatDateOnly(reservation.startDate),
+    endDate: formatDateOnly(reservation.endDate),
+    actualReturnDate: formatDateOnly(reservation.actualReturnDate),
+    dailyPriceSnapshot: Number(reservation.dailyPriceSnapshot),
+    optionsTotal: Number(reservation.optionsTotal),
+    basePrice: Number(reservation.basePrice),
+    penaltyAmount: Number(reservation.penaltyAmount),
+    totalPrice: Number(reservation.totalPrice),
+    amountPaid: Number(reservation.amountPaid),
+  };
+
+  if (reservation.vehicle) {
+    serialized.vehicle = serializeVehicle(reservation.vehicle);
+  }
+
+  if (reservation.user) {
+    serialized.user = sanitizeUser(reservation.user);
+  }
+
+  if (Array.isArray(reservation.options)) {
+    serialized.options = reservation.options.map((ro) => ({
+      id: ro.id,
+      optionId: ro.optionId,
+      name: ro.option?.name || undefined,
+      unitPriceSnapshot: Number(ro.unitPriceSnapshot),
+      pricingTypeSnapshot: ro.pricingTypeSnapshot,
+      subtotal: Number(ro.subtotal),
+    }));
+  }
+
+  return serialized;
 }
 
 function validateAndParseOptionIds(optionIds, details) {
@@ -64,6 +112,30 @@ function computePricingBreakdown(dailyPriceNumber, daysCount, activeOptions) {
     optionsTotal,
     totalPrice,
   };
+}
+
+async function generateNextReference(tx) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(20260419)`;
+  const year = new Date().getUTCFullYear();
+  const prefix = `RES-${year}-`;
+
+  const latest = await tx.reservation.findFirst({
+    where: {
+      reference: { startsWith: prefix },
+    },
+    orderBy: { reference: 'desc' },
+    select: { reference: true },
+  });
+
+  let nextNumber = 1;
+  if (latest?.reference) {
+    const suffix = Number(latest.reference.slice(prefix.length));
+    if (Number.isInteger(suffix) && suffix >= 1) {
+      nextNumber = suffix + 1;
+    }
+  }
+
+  return `${prefix}${String(nextNumber).padStart(4, '0')}`;
 }
 
 async function calculateQuote(req, res) {
@@ -156,9 +228,194 @@ async function calculateQuote(req, res) {
   });
 }
 
+async function createReservation(req, res) {
+  const { vehicleId, startDate, endDate, optionIds } = req.body || {};
+  const details = [];
+
+  const parsedVehicleId = Number(vehicleId);
+  if (!Number.isInteger(parsedVehicleId) || parsedVehicleId <= 0) {
+    details.push({
+      field: 'vehicleId',
+      message: 'L’identifiant du véhicule est requis et doit être un entier positif.',
+    });
+  }
+
+  const parsedStart = parseUtcDate(startDate);
+  const parsedEnd = parseUtcDate(endDate);
+  const todayStr = getTodayUtcString();
+
+  if (!parsedStart) {
+    details.push({
+      field: 'startDate',
+      message: 'La date de début doit être au format YYYY-MM-DD valide.',
+    });
+  } else if (formatDateOnly(parsedStart) < todayStr) {
+    details.push({
+      field: 'startDate',
+      message: 'La date de début ne peut pas être antérieure à la date d’aujourd’hui (RG-02).',
+    });
+  }
+
+  if (!parsedEnd) {
+    details.push({
+      field: 'endDate',
+      message: 'La date de fin doit être au format YYYY-MM-DD valide.',
+    });
+  }
+
+  let daysCount = 0;
+  if (parsedStart && parsedEnd) {
+    daysCount = diffDaysUtc(parsedStart, parsedEnd);
+    if (daysCount < 1) {
+      details.push({
+        field: 'endDate',
+        message: 'La date de fin doit être strictement supérieure à la date de début (RG-02).',
+      });
+    }
+  }
+
+  const uniqueOptionIds = validateAndParseOptionIds(optionIds, details);
+
+  if (details.length > 0) {
+    throw new ApiError(
+      400,
+      'VALIDATION_ERROR',
+      'Les données de la réservation sont invalides.',
+      details
+    );
+  }
+
+  const createdReservation = await prisma.$transaction(async (tx) => {
+    // Verrouillage pessimiste de la ligne véhicule (RG-01)
+    const lockedRows = await tx.$queryRaw`SELECT id FROM vehicles WHERE id = ${parsedVehicleId} FOR UPDATE`;
+    if (!Array.isArray(lockedRows) || lockedRows.length === 0) {
+      throw new ApiError(
+        404,
+        'VEHICLE_NOT_FOUND',
+        'Véhicule introuvable.'
+      );
+    }
+
+    const vehicle = await tx.vehicle.findUnique({
+      where: { id: parsedVehicleId },
+    });
+
+    if (!vehicle || vehicle.status === 'ARCHIVE') {
+      throw new ApiError(
+        404,
+        'VEHICLE_NOT_FOUND',
+        'Véhicule introuvable ou archivé.'
+      );
+    }
+
+    // RG-01 : vérification anti-chevauchement réservations actives
+    const conflictingReservation = await tx.reservation.findFirst({
+      where: {
+        vehicleId: parsedVehicleId,
+        status: { in: ACTIVE_RESERVATION_STATUSES },
+        startDate: { lte: parsedEnd },
+        endDate: { gte: parsedStart },
+      },
+      select: { id: true, reference: true },
+    });
+
+    if (conflictingReservation) {
+      throw new ApiError(
+        409,
+        'OVERBOOKING_CONFLICT',
+        'Ce véhicule est déjà réservé sur les dates choisies.'
+      );
+    }
+
+    // RG-01 : vérification anti-chevauchement maintenances planifiées / en cours
+    const conflictingMaintenance = await tx.maintenance.findFirst({
+      where: {
+        vehicleId: parsedVehicleId,
+        status: { in: BLOCKING_MAINTENANCE_STATUSES },
+        startDate: { not: null, lte: parsedEnd },
+        endDate: { not: null, gte: parsedStart },
+      },
+      select: { id: true },
+    });
+
+    if (conflictingMaintenance) {
+      throw new ApiError(
+        409,
+        'OVERBOOKING_CONFLICT',
+        'Ce véhicule est planifié en maintenance sur les dates choisies.'
+      );
+    }
+
+    let activeOptions = [];
+    if (uniqueOptionIds.length > 0) {
+      activeOptions = await tx.option.findMany({
+        where: {
+          id: { in: uniqueOptionIds },
+          isActive: true,
+        },
+        orderBy: { id: 'asc' },
+      });
+
+      if (activeOptions.length !== uniqueOptionIds.length) {
+        throw new ApiError(
+          400,
+          'VALIDATION_ERROR',
+          'Une ou plusieurs options sélectionnées sont introuvables ou inactives.',
+          [{ field: 'optionIds', message: 'Option invalide ou inactive.' }]
+        );
+      }
+    }
+
+    const dailyPriceSnapshot = Number(vehicle.dailyPrice);
+    const breakdown = computePricingBreakdown(dailyPriceSnapshot, daysCount, activeOptions);
+    const reference = await generateNextReference(tx);
+
+    return tx.reservation.create({
+      data: {
+        reference,
+        userId: req.user.id,
+        vehicleId: vehicle.id,
+        startDate: parsedStart,
+        endDate: parsedEnd,
+        status: 'EN_ATTENTE',
+        dailyPriceSnapshot,
+        daysCount,
+        optionsTotal: breakdown.optionsTotal,
+        basePrice: breakdown.totalPrice,
+        lateDays: 0,
+        penaltyAmount: 0,
+        totalPrice: breakdown.totalPrice,
+        paymentStatus: 'NON_PAYE',
+        amountPaid: 0,
+        options:
+          breakdown.options.length > 0
+            ? {
+                create: breakdown.options.map((opt) => ({
+                  optionId: opt.optionId,
+                  unitPriceSnapshot: opt.unitPrice,
+                  pricingTypeSnapshot: opt.pricingType,
+                  subtotal: opt.subtotal,
+                })),
+              }
+            : undefined,
+      },
+      include: {
+        vehicle: true,
+        options: {
+          include: { option: true },
+        },
+      },
+    });
+  });
+
+  return res.status(201).json(serializeReservation(createdReservation));
+}
+
 module.exports = {
   roundAmount,
+  serializeReservation,
   validateAndParseOptionIds,
   computePricingBreakdown,
   calculateQuote,
+  createReservation,
 };

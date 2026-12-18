@@ -19,6 +19,7 @@ export const useAuthStore = defineStore('auth', () => {
   const token = ref(localStorage.getItem(TOKEN_KEY) || null)
   const user = ref(loadStoredUser())
   const flashError = ref('')
+  const flashSuccess = ref('')
 
   const isAuthenticated = computed(() => Boolean(token.value && user.value))
   const userRole = computed(() => user.value?.role || null)
@@ -53,6 +54,14 @@ export const useAuthStore = defineStore('auth', () => {
 
   function clearFlashError() {
     flashError.value = ''
+  }
+
+  function setFlashSuccess(message) {
+    flashSuccess.value = message || ''
+  }
+
+  function clearFlashSuccess() {
+    flashSuccess.value = ''
   }
 
   async function register(payload) {
@@ -102,12 +111,15 @@ export const useAuthStore = defineStore('auth', () => {
     token,
     user,
     flashError,
+    flashSuccess,
     isAuthenticated,
     userRole,
     setSession,
     setUser,
     setFlashError,
     clearFlashError,
+    setFlashSuccess,
+    clearFlashSuccess,
     register,
     login,
     fetchMe,

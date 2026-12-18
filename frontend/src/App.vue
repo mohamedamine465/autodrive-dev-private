@@ -20,6 +20,22 @@ onMounted(() => {
     <main class="main-content">
       <div class="container">
         <div
+          v-if="authStore.flashSuccess"
+          class="alert alert-success alert-dismissible"
+          role="status"
+        >
+          <span><strong>{{ authStore.flashSuccess }}</strong></span>
+          <button
+            type="button"
+            class="alert-close"
+            aria-label="Fermer la confirmation"
+            @click="authStore.clearFlashSuccess()"
+          >
+            &times;
+          </button>
+        </div>
+
+        <div
           v-if="authStore.flashError"
           class="alert alert-error alert-dismissible"
           role="alert"

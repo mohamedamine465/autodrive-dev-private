@@ -1,9 +1,12 @@
 <script setup>
-import { onMounted, reactive, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import api from '@/services/api'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
+const router = useRouter()
+const authStore = useAuthStore()
 
 const vehicle = ref(null)
 const loading = ref(true)
@@ -27,6 +30,14 @@ const bookingForm = reactive({
 const quote = ref(null)
 const loadingQuote = ref(false)
 const simulatorError = ref('')
+
+const submittingReservation = ref(false)
+const bookingError = ref('')
+
+const todayStr = computed(() => new Date().toISOString().slice(0, 10))
+const isStaffRole = computed(
+  () => authStore.userRole === 'AGENT' || authStore.userRole === 'ADMIN'
+)
 
 const categoryLabels = {
   CITADINE: 'Citadine',
@@ -91,6 +102,7 @@ async function loadOptions() {
 
 async function refreshSimulator() {
   simulatorError.value = ''
+  bookingError.value = ''
 
   if (!vehicle.value) return
 
@@ -142,6 +154,71 @@ async function refreshSimulator() {
       'Impossible de calculer le devis pour ces dates.'
   } finally {
     loadingQuote.value = false
+  }
+}
+
+async function handleReserveClick() {
+  bookingError.value = ''
+
+  if (!authStore.isAuthenticated) {
+    await router.push({
+      path: '/login',
+      query: { redirect: `/vehicles/${route.params.id}` },
+    })
+    return
+  }
+
+  if (isStaffRole.value) {
+    return
+  }
+
+  if (!bookingForm.startDate || !bookingForm.endDate) {
+    bookingError.value = 'Veuillez sélectionner vos dates de départ et de retour avant de réserver.'
+    return
+  }
+
+  if (bookingForm.startDate < todayStr.value) {
+    bookingError.value = 'La date de départ ne peut pas être antérieure à aujourd’hui.'
+    return
+  }
+
+  if (bookingForm.endDate <= bookingForm.startDate) {
+    bookingError.value = 'La date de retour doit être postérieure à la date de départ.'
+    return
+  }
+
+  submittingReservation.value = true
+  try {
+    const { data } = await api.post('/reservations', {
+      vehicleId: vehicle.value.id,
+      startDate: bookingForm.startDate,
+      endDate: bookingForm.endDate,
+      optionIds: bookingForm.optionIds,
+    })
+
+    authStore.setFlashSuccess(
+      `Réservation enregistrée avec succès sous la référence ${data.reference} (statut : En attente de validation).`
+    )
+    await router.push('/reservations')
+  } catch (err) {
+    const apiError = err.response?.data?.error
+    if (err.response?.status === 409 || apiError?.code === 'OVERBOOKING_CONFLICT') {
+      bookingError.value =
+        apiError?.message ||
+        'Ce véhicule vient d’être réservé ou planifié en maintenance sur ces dates.'
+      await refreshSimulator()
+    } else if (apiError?.details?.length) {
+      bookingError.value = apiError.details
+        .map((d) => (typeof d === 'string' ? d : d.message))
+        .filter(Boolean)
+        .join(' ')
+    } else {
+      bookingError.value =
+        apiError?.message ||
+        'Impossible d’enregistrer votre réservation. Veuillez réessayer.'
+    }
+  } finally {
+    submittingReservation.value = false
   }
 }
 
@@ -340,16 +417,20 @@ onMounted(() => {
         </section>
       </div>
 
-      <!-- Colonne latérale : Simulateur de tarif (RG-03) -->
+      <!-- Colonne latérale : Simulateur de tarif (RG-03) & Réservation (RG-01) -->
       <aside class="detail-sidebar">
         <section class="card">
-          <h2 class="section-heading" style="margin-top: 0">Simulateur de tarif &amp; Devis</h2>
+          <h2 class="section-heading" style="margin-top: 0">Simulateur &amp; Réservation</h2>
           <p class="sidebar-hint">
-            Choisissez vos dates et options pour calculer automatiquement votre devis en MAD (RG-03).
+            Choisissez vos dates et options pour calculer votre devis et réserver ce véhicule.
           </p>
 
           <div v-if="simulatorError" class="alert alert-error" role="alert">
             <strong>{{ simulatorError }}</strong>
+          </div>
+
+          <div v-if="bookingError" class="alert alert-error" role="alert">
+            <strong>{{ bookingError }}</strong>
           </div>
 
           <div class="form-grid">
@@ -360,6 +441,7 @@ onMounted(() => {
                   id="sim-start"
                   v-model="bookingForm.startDate"
                   type="date"
+                  :min="todayStr"
                   class="form-input"
                 />
               </div>
@@ -370,6 +452,7 @@ onMounted(() => {
                   id="sim-end"
                   v-model="bookingForm.endDate"
                   type="date"
+                  :min="bookingForm.startDate || todayStr"
                   class="form-input"
                 />
               </div>
@@ -469,6 +552,35 @@ onMounted(() => {
 
           <div v-else-if="!simulatorError" class="quote-placeholder">
             Sélectionnez une date de départ et une date de retour pour afficher le détail du tarif.
+          </div>
+
+          <!-- Action Réserver ce véhicule -->
+          <div class="booking-action-area">
+            <div v-if="isStaffRole" class="staff-notice">
+              La réservation client est réservée aux comptes <strong>Clients</strong>.
+            </div>
+
+            <button
+              v-else
+              type="button"
+              class="btn btn-primary btn-block"
+              :disabled="
+                submittingReservation ||
+                loadingQuote ||
+                (authStore.isAuthenticated && availability.available === false)
+              "
+              @click="handleReserveClick"
+            >
+              <template v-if="!authStore.isAuthenticated">
+                Se connecter pour réserver ce véhicule
+              </template>
+              <template v-else-if="submittingReservation">
+                Confirmation en cours...
+              </template>
+              <template v-else>
+                Réserver ce véhicule
+              </template>
+            </button>
           </div>
         </section>
       </aside>
@@ -722,6 +834,20 @@ onMounted(() => {
 .quote-footnote {
   font-size: 0.76rem;
   color: var(--text-muted);
+}
+
+.booking-action-area {
+  margin-top: 1.1rem;
+}
+
+.staff-notice {
+  padding: 0.8rem 0.95rem;
+  border-radius: 8px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  font-size: 0.85rem;
+  color: #334155;
+  text-align: center;
 }
 
 .blocked-list {
