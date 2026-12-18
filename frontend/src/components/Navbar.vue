@@ -26,6 +26,7 @@ const roleBadgeClass = computed(() => {
 
 async function handleLogout() {
   authStore.clearFlashError()
+  authStore.clearFlashSuccess()
   authStore.logout()
   await router.push('/login')
 }
@@ -49,6 +50,7 @@ async function handleLogout() {
         </template>
 
         <template v-else-if="authStore.userRole === 'CLIENT'">
+          <RouterLink to="/reservations" class="nav-link">Mes réservations</RouterLink>
           <RouterLink to="/profile" class="nav-link">Mon profil</RouterLink>
         </template>
 

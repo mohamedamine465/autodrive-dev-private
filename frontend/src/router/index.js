@@ -4,6 +4,7 @@ import VehicleDetailView from '@/views/VehicleDetailView.vue'
 import LoginView from '@/views/LoginView.vue'
 import RegisterView from '@/views/RegisterView.vue'
 import ProfileView from '@/views/ProfileView.vue'
+import ClientReservationsView from '@/views/ClientReservationsView.vue'
 import AgentDashboardView from '@/views/AgentDashboardView.vue'
 import AdminDashboardView from '@/views/AdminDashboardView.vue'
 import AdminVehiclesView from '@/views/AdminVehiclesView.vue'
@@ -41,6 +42,12 @@ const router = createRouter({
       name: 'profile',
       component: ProfileView,
       meta: { requiresAuth: true, roles: ['CLIENT', 'AGENT', 'ADMIN'] },
+    },
+    {
+      path: '/reservations',
+      name: 'client-reservations',
+      component: ClientReservationsView,
+      meta: { requiresAuth: true, roles: ['CLIENT'] },
     },
     {
       path: '/agent',
