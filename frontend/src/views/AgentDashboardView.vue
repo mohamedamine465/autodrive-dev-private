@@ -31,7 +31,46 @@ const checkoutForm = reactive({
 const checkingOut = ref(false)
 const checkoutError = ref('')
 
+// Modale de retour / check-in (S3-03)
+const checkinTarget = ref(null)
+const checkinForm = reactive({
+  actualReturnDate: '',
+  endMileage: 0,
+  checkInNotes: '',
+})
+const checkingIn = ref(false)
+const checkinError = ref('')
+
 const todayStr = computed(() => new Date().toISOString().slice(0, 10))
+
+// Aperçu dynamique RG-05 des pénalités de retard au check-in
+const checkinPreview = computed(() => {
+  const target = checkinTarget.value
+  if (!target || !checkinForm.actualReturnDate) {
+    return { lateDays: 0, penaltyAmount: 0, finalTotal: 0, invalidDate: false }
+  }
+
+  const startMs = Date.parse(`${target.startDate}T00:00:00Z`)
+  const endMs = Date.parse(`${target.endDate}T00:00:00Z`)
+  const retMs = Date.parse(`${checkinForm.actualReturnDate}T00:00:00Z`)
+
+  if (Number.isNaN(retMs) || retMs < startMs) {
+    return { lateDays: 0, penaltyAmount: 0, finalTotal: Number(target.basePrice || 0), invalidDate: true }
+  }
+
+  const diffDays = Math.round((retMs - endMs) / 86400000)
+  const lateDays = diffDays > 0 ? diffDays : 0
+  const daily = Number(target.dailyPriceSnapshot || 0)
+  const penaltyAmount = lateDays > 0 ? Number((lateDays * daily * 1.2).toFixed(2)) : 0
+  const finalTotal = Number((Number(target.basePrice || 0) + penaltyAmount).toFixed(2))
+
+  return {
+    lateDays,
+    penaltyAmount,
+    finalTotal,
+    invalidDate: false,
+  }
+})
 
 const statusLabels = {
   EN_ATTENTE: 'En attente',
@@ -208,6 +247,61 @@ async function submitCheckout() {
   }
 }
 
+// Retour / Check-in (S3-03)
+function openCheckinModal(res) {
+  checkinTarget.value = res
+  const defaultReturn = todayStr.value >= res.startDate ? todayStr.value : res.endDate
+  checkinForm.actualReturnDate = defaultReturn
+  checkinForm.endMileage = res.startMileage ?? res.vehicle?.mileage ?? 0
+  checkinForm.checkInNotes = ''
+  checkinError.value = ''
+}
+
+function closeCheckinModal() {
+  checkinTarget.value = null
+  checkinError.value = ''
+}
+
+async function submitCheckin() {
+  if (!checkinTarget.value) return
+  checkinError.value = ''
+
+  const target = checkinTarget.value
+  const minMileage = target.startMileage ?? target.vehicle?.mileage ?? 0
+  const parsedMileage = Number(checkinForm.endMileage)
+
+  if (!checkinForm.actualReturnDate || checkinForm.actualReturnDate < target.startDate) {
+    checkinError.value = 'La date réelle de retour doit être postérieure ou égale à la date de début.'
+    return
+  }
+
+  if (!Number.isInteger(parsedMileage) || parsedMileage < minMileage) {
+    checkinError.value = `Le kilométrage de retour doit être un entier supérieur ou égal à ${formatNumber(minMileage)} km (RG-07).`
+    return
+  }
+
+  checkingIn.value = true
+  try {
+    const { data } = await api.patch(`/reservations/${target.id}/checkin`, {
+      actualReturnDate: checkinForm.actualReturnDate,
+      endMileage: parsedMileage,
+      checkInNotes: checkinForm.checkInNotes.trim() || null,
+    })
+    replaceReservationInList(data)
+    actionSuccess.value =
+      data.lateDays > 0
+        ? `Retour (check-in) enregistré pour ${target.reference} avec ${data.lateDays} jour(s) de retard (+${formatNumber(data.penaltyAmount)} MAD).`
+        : `Retour (check-in) enregistré à temps pour ${target.reference}. Véhicule remis en disponibilité.`
+    closeCheckinModal()
+  } catch (err) {
+    checkinError.value =
+      err.response?.data?.error?.message ||
+      'Erreur lors de l’enregistrement du retour.'
+  } finally {
+    checkingIn.value = false
+  }
+}
+
 onMounted(() => {
   fetchReservations()
 })
@@ -222,7 +316,7 @@ onMounted(() => {
           Espace Agent — Suivi des locations
         </h1>
         <p class="page-subtitle" style="margin-bottom: 0">
-          Validez les demandes en attente, enregistrez les départs (check-out) et supervisez les contrats clients.
+          Validez les demandes, enregistrez les départs (check-out) et les retours (check-in) avec calcul automatique des pénalités.
         </p>
       </div>
     </div>
@@ -359,7 +453,7 @@ onMounted(() => {
           </div>
 
           <div>
-            <div class="info-label">Véhicule</div>
+            <div class="info-label">Véhicule &amp; Kilométrage</div>
             <div class="info-main">
               <strong>{{ res.vehicle?.brand }} {{ res.vehicle?.model }}</strong>
               ({{ res.vehicle?.year }})
@@ -370,6 +464,9 @@ onMounted(() => {
             </div>
             <div v-if="res.startMileage !== null && res.startMileage !== undefined" class="info-sub">
               Km départ : <strong>{{ formatNumber(res.startMileage) }} km</strong>
+              <template v-if="res.endMileage !== null && res.endMileage !== undefined">
+                → Km retour : <strong>{{ formatNumber(res.endMileage) }} km</strong>
+              </template>
             </div>
           </div>
 
@@ -379,10 +476,13 @@ onMounted(() => {
               Du <strong>{{ res.startDate }}</strong> au <strong>{{ res.endDate }}</strong>
               ({{ res.daysCount }} j)
             </div>
+            <div v-if="res.actualReturnDate" class="info-sub">
+              Retour réel : <strong>{{ res.actualReturnDate }}</strong>
+            </div>
             <div class="info-sub">
               Tarif figé : {{ formatNumber(res.dailyPriceSnapshot) }} MAD/j
-              <template v-if="res.options?.length">
-                • {{ res.options.length }} option{{ res.options.length > 1 ? 's' : '' }}
+              <template v-if="res.lateDays > 0">
+                • <span style="color: #991b1b; font-weight: 700">Retard {{ res.lateDays }} j (+{{ formatNumber(res.penaltyAmount) }} MAD)</span>
               </template>
             </div>
           </div>
@@ -390,6 +490,9 @@ onMounted(() => {
 
         <div v-if="res.checkOutNotes" class="reason-banner">
           <strong>Notes départ (check-out) :</strong> {{ res.checkOutNotes }}
+        </div>
+        <div v-if="res.checkInNotes" class="reason-banner">
+          <strong>Notes retour (check-in) :</strong> {{ res.checkInNotes }}
         </div>
         <div v-if="res.refusalReason" class="reason-banner reason-danger">
           <strong>Motif du refus :</strong> {{ res.refusalReason }}
@@ -400,7 +503,11 @@ onMounted(() => {
 
         <!-- Barre d'actions Agent -->
         <div
-          v-if="res.status === 'EN_ATTENTE' || res.status === 'CONFIRMEE'"
+          v-if="
+            res.status === 'EN_ATTENTE' ||
+            res.status === 'CONFIRMEE' ||
+            res.status === 'EN_COURS'
+          "
           class="res-actions-bar"
         >
           <template v-if="res.status === 'EN_ATTENTE'">
@@ -429,6 +536,16 @@ onMounted(() => {
               @click="openCheckoutModal(res)"
             >
               Départ (Check-out)
+            </button>
+          </template>
+
+          <template v-else-if="res.status === 'EN_COURS'">
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              @click="openCheckinModal(res)"
+            >
+              Retour (Check-in)
             </button>
           </template>
         </div>
@@ -558,6 +675,118 @@ onMounted(() => {
             </button>
             <button type="submit" class="btn btn-primary" :disabled="checkingOut">
               {{ checkingOut ? 'Enregistrement...' : 'Valider le départ' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Modale Retour / Check-in (S3-03) -->
+    <div
+      v-if="checkinTarget"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      @click.self="closeCheckinModal"
+    >
+      <div class="modal-card card">
+        <div class="modal-header">
+          <h2 class="modal-title">
+            Retour véhicule (Check-in) — {{ checkinTarget.reference }}
+          </h2>
+          <button type="button" class="alert-close" @click="closeCheckinModal">&times;</button>
+        </div>
+
+        <p class="modal-desc">
+          Restitution de
+          <strong>{{ checkinTarget.vehicle?.brand }} {{ checkinTarget.vehicle?.model }}</strong>
+          ({{ checkinTarget.vehicle?.plateNumber }}). Retour prévu le
+          <strong>{{ checkinTarget.endDate }}</strong> • Km départ :
+          <strong>{{ formatNumber(checkinTarget.startMileage ?? checkinTarget.vehicle?.mileage) }} km</strong>.
+        </p>
+
+        <div v-if="checkinError" class="alert alert-error" role="alert">
+          <strong>{{ checkinError }}</strong>
+        </div>
+
+        <form class="form-grid" @submit.prevent="submitCheckin" novalidate>
+          <div class="form-grid form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="ci-date">Date réelle de retour *</label>
+              <input
+                id="ci-date"
+                v-model="checkinForm.actualReturnDate"
+                type="date"
+                :min="checkinTarget.startDate"
+                class="form-input"
+                required
+              />
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="ci-mileage">Kilométrage retour (km) *</label>
+              <input
+                id="ci-mileage"
+                v-model.number="checkinForm.endMileage"
+                type="number"
+                :min="checkinTarget.startMileage ?? checkinTarget.vehicle?.mileage ?? 0"
+                step="1"
+                class="form-input"
+                required
+              />
+            </div>
+          </div>
+
+          <!-- Aperçu dynamique pénalités RG-05 -->
+          <div
+            v-if="!checkinPreview.invalidDate"
+            class="checkin-preview"
+            :class="{ 'checkin-preview-late': checkinPreview.lateDays > 0 }"
+          >
+            <div class="preview-row">
+              <span>Montant initial (véhicule + options)</span>
+              <strong>{{ formatNumber(checkinTarget.basePrice) }} MAD</strong>
+            </div>
+            <div class="preview-row">
+              <span>
+                Jours de retard (RG-05 : +20% / jour =
+                {{ formatNumber(Number(checkinTarget.dailyPriceSnapshot) * 1.2) }} MAD/j)
+              </span>
+              <strong>
+                {{ checkinPreview.lateDays }} jour{{ checkinPreview.lateDays > 1 ? 's' : '' }}
+                ({{ checkinPreview.lateDays > 0 ? `+${formatNumber(checkinPreview.penaltyAmount)} MAD` : '0 MAD' }})
+              </strong>
+            </div>
+            <div class="preview-total">
+              <span>Nouveau montant total</span>
+              <strong>{{ formatNumber(checkinPreview.finalTotal) }} MAD</strong>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="ci-notes">
+              État constaté au retour / Observations
+            </label>
+            <textarea
+              id="ci-notes"
+              v-model="checkinForm.checkInNotes"
+              rows="3"
+              class="form-input"
+              placeholder="Ex : Véhicule restitué propre, RAS..."
+            ></textarea>
+          </div>
+
+          <div class="modal-actions">
+            <button
+              type="button"
+              class="btn btn-outline"
+              :disabled="checkingIn"
+              @click="closeCheckinModal"
+            >
+              Annuler
+            </button>
+            <button type="submit" class="btn btn-primary" :disabled="checkingIn">
+              {{ checkingIn ? 'Enregistrement...' : 'Valider le retour' }}
             </button>
           </div>
         </form>
@@ -732,6 +961,39 @@ onMounted(() => {
   gap: 0.55rem;
 }
 
+.checkin-preview {
+  padding: 0.85rem 1rem;
+  border-radius: 8px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 0.84rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.checkin-preview-late {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.preview-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.preview-total {
+  margin-top: 0.25rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.95rem;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -745,7 +1007,7 @@ onMounted(() => {
 
 .modal-card {
   width: 100%;
-  max-width: 500px;
+  max-width: 540px;
   max-height: 92vh;
   overflow-y: auto;
 }

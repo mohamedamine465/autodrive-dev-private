@@ -21,5 +21,11 @@ router.patch(
   authorize('AGENT', 'ADMIN'),
   reservationController.checkOutReservation
 );
+router.patch(
+  '/:id/checkin',
+  authenticate,
+  authorize('AGENT', 'ADMIN'),
+  reservationController.checkInReservation
+);
 
 module.exports = router;

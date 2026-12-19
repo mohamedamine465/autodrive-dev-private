@@ -834,6 +834,158 @@ async function checkOutReservation(req, res) {
   return res.status(200).json(serializeReservation(updatedReservation));
 }
 
+async function checkInReservation(req, res) {
+  const reservationId = parseReservationId(req.params.id);
+  const { actualReturnDate, endMileage, checkInNotes } = req.body || {};
+
+  const details = [];
+  const parsedActualReturn = parseUtcDate(actualReturnDate);
+  if (!parsedActualReturn) {
+    details.push({
+      field: 'actualReturnDate',
+      message: 'La date réelle de retour est requise au format strict YYYY-MM-DD.',
+    });
+  }
+
+  if (
+    endMileage === undefined ||
+    endMileage === null ||
+    endMileage === '' ||
+    !Number.isInteger(Number(endMileage))
+  ) {
+    details.push({
+      field: 'endMileage',
+      message: 'Le kilométrage de retour est requis et doit être un nombre entier.',
+    });
+  }
+
+  if (
+    checkInNotes !== undefined &&
+    checkInNotes !== null &&
+    typeof checkInNotes !== 'string'
+  ) {
+    details.push({
+      field: 'checkInNotes',
+      message: 'Les observations de retour doivent être une chaîne de caractères.',
+    });
+  }
+
+  if (details.length > 0) {
+    throw new ApiError(
+      400,
+      'VALIDATION_ERROR',
+      'Les données de retour (check-in) sont invalides.',
+      details
+    );
+  }
+
+  const parsedEndMileage = Number(endMileage);
+
+  const updatedReservation = await prisma.$transaction(async (tx) => {
+    const reservation = await tx.reservation.findUnique({
+      where: { id: reservationId },
+      include: { vehicle: true },
+    });
+
+    if (!reservation) {
+      throw new ApiError(
+        404,
+        'RESERVATION_NOT_FOUND',
+        'Réservation introuvable.'
+      );
+    }
+
+    if (reservation.status !== 'EN_COURS') {
+      throw new ApiError(
+        422,
+        'INVALID_TRANSITION',
+        `Le retour (check-in) n’est autorisé que pour une réservation EN_COURS (statut actuel : ${reservation.status}).`
+      );
+    }
+
+    if (diffDaysUtc(reservation.startDate, parsedActualReturn) < 0) {
+      throw new ApiError(
+        400,
+        'VALIDATION_ERROR',
+        'La date réelle de retour ne peut pas être antérieure à la date de début de la location.',
+        [
+          {
+            field: 'actualReturnDate',
+            message: 'Date de retour antérieure à la date de début.',
+          },
+        ]
+      );
+    }
+
+    const minRequiredMileage =
+      reservation.startMileage !== null && reservation.startMileage !== undefined
+        ? reservation.startMileage
+        : reservation.vehicle.mileage;
+
+    if (parsedEndMileage < minRequiredMileage) {
+      throw new ApiError(
+        422,
+        'INVALID_MILEAGE',
+        `Le kilométrage de retour (${parsedEndMileage} km) doit être supérieur ou égal au kilométrage de départ (${minRequiredMileage} km) (RG-07).`
+      );
+    }
+
+    // RG-05 : calcul des pénalités de retard (+20 % par jour de retard)
+    const diffFromEnd = diffDaysUtc(reservation.endDate, parsedActualReturn);
+    const lateDays = diffFromEnd > 0 ? diffFromEnd : 0;
+    const dailySnapshot = Number(reservation.dailyPriceSnapshot);
+    const penaltyAmount =
+      lateDays > 0 ? Number((lateDays * dailySnapshot * 1.2).toFixed(2)) : 0;
+    const basePriceNumber = Number(reservation.basePrice);
+    const totalPrice = Number((basePriceNumber + penaltyAmount).toFixed(2));
+
+    const amountPaidNumber = Number(reservation.amountPaid);
+    let nextPaymentStatus = reservation.paymentStatus;
+    if (nextPaymentStatus === 'PAYE' && amountPaidNumber < totalPrice) {
+      nextPaymentStatus = amountPaidNumber > 0 ? 'PARTIELLEMENT_PAYE' : 'NON_PAYE';
+    }
+
+    await tx.vehicle.update({
+      where: { id: reservation.vehicleId },
+      data: {
+        mileage: parsedEndMileage,
+        status: 'DISPONIBLE',
+      },
+    });
+
+    return tx.reservation.update({
+      where: { id: reservationId },
+      data: {
+        status: 'TERMINEE',
+        actualReturnDate: parsedActualReturn,
+        checkedInAt: new Date(),
+        checkedInById: req.user.id,
+        endMileage: parsedEndMileage,
+        checkInNotes:
+          typeof checkInNotes === 'string' && checkInNotes.trim()
+            ? checkInNotes.trim()
+            : null,
+        lateDays,
+        penaltyAmount,
+        totalPrice,
+        paymentStatus: nextPaymentStatus,
+      },
+      include: {
+        vehicle: true,
+        user: true,
+        validatedBy: true,
+        checkedOutBy: true,
+        checkedInBy: true,
+        options: {
+          include: { option: true },
+        },
+      },
+    });
+  });
+
+  return res.status(200).json(serializeReservation(updatedReservation));
+}
+
 module.exports = {
   roundAmount,
   serializeReservation,
@@ -846,4 +998,5 @@ module.exports = {
   cancelReservation,
   validateReservation,
   checkOutReservation,
+  checkInReservation,
 };
