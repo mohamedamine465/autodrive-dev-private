@@ -105,6 +105,7 @@ async function main() {
       dailyPrice: 250,
       mileage: 18400,
       status: 'DISPONIBLE',
+      imageUrl: '/images/vehicles/dacia-sandero.webp',
       description:
         'Citadine économique et maniable, climatisée avec connectivité Bluetooth, idéale pour les trajets urbains.',
     },
@@ -120,6 +121,7 @@ async function main() {
       dailyPrice: 420,
       mileage: 24500,
       status: 'DISPONIBLE',
+      imageUrl: '/images/vehicles/dacia-duster.png',
       description:
         'SUV robuste et spacieux à faible consommation diesel, adapté aux escapades familiales et longs parcours.',
     },
@@ -135,6 +137,7 @@ async function main() {
       dailyPrice: 290,
       mileage: 11200,
       status: 'DISPONIBLE',
+      imageUrl: '/images/vehicles/renault-clio-5.jpg',
       description:
         'Citadine polyvalente dotée d’un écran tactile multimédia, radar de recul et régulateur de vitesse.',
     },
@@ -150,6 +153,7 @@ async function main() {
       dailyPrice: 560,
       mileage: 9600,
       status: 'DISPONIBLE',
+      imageUrl: '/images/vehicles/peugeot-2008.png',
       description:
         'SUV compact hybride avec boîte automatique souple, cockpit digital i-Cockpit et aides à la conduite.',
     },
@@ -165,6 +169,7 @@ async function main() {
       dailyPrice: 680,
       mileage: 21900,
       status: 'DISPONIBLE',
+      imageUrl: '/images/vehicles/vw-passat.webp',
       description:
         'Berline routière confortable à boîte DSG, grand coffre et insonorisation soignée pour déplacements professionnels.',
     },
@@ -180,6 +185,7 @@ async function main() {
       dailyPrice: 1150,
       mileage: 7800,
       status: 'DISPONIBLE',
+      imageUrl: '/images/vehicles/mercedes-classe-c.jpg',
       description:
         'Berline de prestige aux finitions cuir, boîte automatique 9G-TRONIC, toit ouvrant et confort haut de gamme.',
     },
@@ -188,7 +194,7 @@ async function main() {
   for (const v of vehicles) {
     await prisma.vehicle.upsert({
       where: { plateNumber: v.plateNumber },
-      update: {},
+      update: { imageUrl: v.imageUrl },
       create: v,
     });
   }

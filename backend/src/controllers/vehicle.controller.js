@@ -6,6 +6,11 @@ const CATEGORIES = ['CITADINE', 'BERLINE', 'SUV', 'UTILITAIRE', 'LUXE'];
 const FUEL_TYPES = ['ESSENCE', 'DIESEL', 'HYBRIDE', 'ELECTRIQUE'];
 const TRANSMISSIONS = ['MANUELLE', 'AUTOMATIQUE'];
 const VEHICLE_STATUSES = ['DISPONIBLE', 'LOUE', 'MAINTENANCE', 'ARCHIVE'];
+const IMAGE_URL_REGEX = /^(\/images\/\S+|https?:\/\/\S+)$/i;
+
+function isValidImageUrl(value) {
+  return IMAGE_URL_REGEX.test(value);
+}
 const ACTIVE_RESERVATION_STATUSES = ['EN_ATTENTE', 'CONFIRMEE', 'EN_COURS'];
 const BLOCKING_MAINTENANCE_STATUSES = ['PLANIFIEE', 'EN_COURS'];
 
@@ -531,8 +536,15 @@ async function createVehicle(req, res) {
     }
   }
 
-  if (imageUrl !== undefined && imageUrl !== null && typeof imageUrl !== 'string') {
-    details.push({ field: 'imageUrl', message: 'L’URL de l’image doit être une chaîne de caractères.' });
+  if (imageUrl !== undefined && imageUrl !== null) {
+    if (typeof imageUrl !== 'string') {
+      details.push({ field: 'imageUrl', message: 'L’URL de l’image doit être une chaîne de caractères.' });
+    } else if (imageUrl.trim() && !isValidImageUrl(imageUrl.trim())) {
+      details.push({
+        field: 'imageUrl',
+        message: 'L’URL de l’image doit commencer par http://, https:// ou /images/.',
+      });
+    }
   }
 
   if (description !== undefined && description !== null && typeof description !== 'string') {
@@ -723,6 +735,11 @@ async function updateVehicle(req, res) {
   if (imageUrl !== undefined) {
     if (imageUrl !== null && typeof imageUrl !== 'string') {
       details.push({ field: 'imageUrl', message: 'L’URL de l’image est invalide.' });
+    } else if (typeof imageUrl === 'string' && imageUrl.trim() && !isValidImageUrl(imageUrl.trim())) {
+      details.push({
+        field: 'imageUrl',
+        message: 'L’URL de l’image doit commencer par http://, https:// ou /images/.',
+      });
     } else {
       updateData.imageUrl = typeof imageUrl === 'string' && imageUrl.trim() ? imageUrl.trim() : null;
     }

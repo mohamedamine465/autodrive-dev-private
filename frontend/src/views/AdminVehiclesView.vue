@@ -228,6 +228,10 @@ async function handleVehicleSubmit() {
   if (!vehicleForm.dailyPrice || Number(vehicleForm.dailyPrice) <= 0) {
     clientErrors.push('Le tarif journalier doit être supérieur à 0.')
   }
+  const trimmedImg = vehicleForm.imageUrl.trim()
+  if (trimmedImg && !/^(\/images\/\S+|https?:\/\/\S+)$/i.test(trimmedImg)) {
+    clientErrors.push('L’URL de l’image doit commencer par http://, https:// ou /images/.')
+  }
 
   if (clientErrors.length > 0) {
     modalError.value = 'Veuillez corriger les champs suivants :'
@@ -909,9 +913,9 @@ onMounted(() => {
               <input
                 id="v-image"
                 v-model="vehicleForm.imageUrl"
-                type="url"
+                type="text"
                 class="form-input"
-                placeholder="https://..."
+                placeholder="https://... ou /images/vehicles/..."
               />
             </div>
           </div>
