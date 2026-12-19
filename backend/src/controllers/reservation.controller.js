@@ -986,6 +986,112 @@ async function checkInReservation(req, res) {
   return res.status(200).json(serializeReservation(updatedReservation));
 }
 
+async function updateReservationPayment(req, res) {
+  const reservationId = parseReservationId(req.params.id);
+  const { paymentStatus, amountPaid } = req.body || {};
+
+  if (!ALL_PAYMENT_STATUSES.includes(paymentStatus)) {
+    throw new ApiError(
+      400,
+      'VALIDATION_ERROR',
+      `Le statut de paiement doit être l’une des valeurs : ${ALL_PAYMENT_STATUSES.join(', ')}.`,
+      [{ field: 'paymentStatus', message: 'Statut de paiement invalide.' }]
+    );
+  }
+
+  const parsedAmount = Number(amountPaid);
+  if (
+    amountPaid === undefined ||
+    amountPaid === null ||
+    amountPaid === '' ||
+    Number.isNaN(parsedAmount)
+  ) {
+    throw new ApiError(
+      400,
+      'INVALID_PAYMENT_AMOUNT',
+      'Le montant encaissé est requis et doit être un nombre valide.'
+    );
+  }
+
+  const reservation = await prisma.reservation.findUnique({
+    where: { id: reservationId },
+  });
+
+  if (!reservation) {
+    throw new ApiError(
+      404,
+      'RESERVATION_NOT_FOUND',
+      'Réservation introuvable.'
+    );
+  }
+
+  if (reservation.status === 'REFUSEE' || reservation.status === 'ANNULEE') {
+    throw new ApiError(
+      422,
+      'INVALID_TRANSITION',
+      `Impossible d’enregistrer un paiement sur une réservation ${reservation.status}.`
+    );
+  }
+
+  const totalPrice = roundAmount(reservation.totalPrice);
+  const roundedAmount = roundAmount(parsedAmount);
+
+  if (roundedAmount < 0 || roundedAmount > totalPrice) {
+    throw new ApiError(
+      400,
+      'INVALID_PAYMENT_AMOUNT',
+      `Le montant encaissé doit être compris entre 0 et ${totalPrice} MAD.`
+    );
+  }
+
+  if (paymentStatus === 'NON_PAYE' && roundedAmount !== 0) {
+    throw new ApiError(
+      400,
+      'INVALID_PAYMENT_AMOUNT',
+      'Pour le statut NON_PAYE, le montant encaissé doit être égal à 0 MAD.'
+    );
+  }
+
+  if (paymentStatus === 'PAYE' && roundedAmount !== totalPrice) {
+    throw new ApiError(
+      400,
+      'INVALID_PAYMENT_AMOUNT',
+      `Pour le statut PAYE, le montant encaissé doit être égal au total (${totalPrice} MAD).`
+    );
+  }
+
+  if (
+    paymentStatus === 'PARTIELLEMENT_PAYE' &&
+    (roundedAmount <= 0 || roundedAmount >= totalPrice)
+  ) {
+    throw new ApiError(
+      400,
+      'INVALID_PAYMENT_AMOUNT',
+      'Un paiement partiel doit être strictement supérieur à 0 MAD et inférieur au total.'
+    );
+  }
+
+  const updated = await prisma.reservation.update({
+    where: { id: reservationId },
+    data: {
+      paymentStatus,
+      amountPaid: roundedAmount,
+    },
+    include: {
+      vehicle: true,
+      user: true,
+      validatedBy: true,
+      checkedOutBy: true,
+      checkedInBy: true,
+      options: {
+        include: { option: true },
+      },
+    },
+  });
+
+  return res.status(200).json(serializeReservation(updated));
+}
+
 module.exports = {
   roundAmount,
   serializeReservation,
@@ -999,4 +1105,5 @@ module.exports = {
   validateReservation,
   checkOutReservation,
   checkInReservation,
+  updateReservationPayment,
 };

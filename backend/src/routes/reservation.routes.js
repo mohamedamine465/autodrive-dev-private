@@ -27,5 +27,11 @@ router.patch(
   authorize('AGENT', 'ADMIN'),
   reservationController.checkInReservation
 );
+router.patch(
+  '/:id/payment',
+  authenticate,
+  authorize('AGENT', 'ADMIN'),
+  reservationController.updateReservationPayment
+);
 
 module.exports = router;

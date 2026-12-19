@@ -41,6 +41,15 @@ const checkinForm = reactive({
 const checkingIn = ref(false)
 const checkinError = ref('')
 
+// Modale de suivi de paiement sur place (S3-04)
+const paymentTarget = ref(null)
+const paymentForm = reactive({
+  paymentStatus: 'NON_PAYE',
+  amountPaid: 0,
+})
+const savingPayment = ref(false)
+const paymentError = ref('')
+
 const todayStr = computed(() => new Date().toISOString().slice(0, 10))
 
 // Aperçu dynamique RG-05 des pénalités de retard au check-in
@@ -70,6 +79,13 @@ const checkinPreview = computed(() => {
     finalTotal,
     invalidDate: false,
   }
+})
+
+const paymentRemaining = computed(() => {
+  if (!paymentTarget.value) return 0
+  const total = Number(paymentTarget.value.totalPrice || 0)
+  const paid = Number(paymentForm.amountPaid || 0)
+  return Math.max(0, Number((total - paid).toFixed(2)))
 })
 
 const statusLabels = {
@@ -102,6 +118,14 @@ function paymentStatusClass(paymentStatus) {
 
 function isOverdue(res) {
   return res.status === 'EN_COURS' && res.endDate < todayStr.value
+}
+
+function canEditPayment(res) {
+  return res.status !== 'REFUSEE' && res.status !== 'ANNULEE'
+}
+
+function remainingAmount(res) {
+  return Math.max(0, Number((Number(res.totalPrice || 0) - Number(res.amountPaid || 0)).toFixed(2)))
 }
 
 function formatNumber(val) {
@@ -302,6 +326,59 @@ async function submitCheckin() {
   }
 }
 
+// Paiement sur place (S3-04)
+function openPaymentModal(res) {
+  paymentTarget.value = res
+  paymentForm.paymentStatus = res.paymentStatus
+  paymentForm.amountPaid = Number(res.amountPaid || 0)
+  paymentError.value = ''
+}
+
+function closePaymentModal() {
+  paymentTarget.value = null
+  paymentError.value = ''
+}
+
+function handlePaymentStatusChange() {
+  if (!paymentTarget.value) return
+  if (paymentForm.paymentStatus === 'NON_PAYE') {
+    paymentForm.amountPaid = 0
+  } else if (paymentForm.paymentStatus === 'PAYE') {
+    paymentForm.amountPaid = Number(paymentTarget.value.totalPrice)
+  }
+}
+
+async function submitPayment() {
+  if (!paymentTarget.value) return
+  paymentError.value = ''
+
+  const target = paymentTarget.value
+  const total = Number(target.totalPrice)
+  const amount = Number(paymentForm.amountPaid)
+
+  if (Number.isNaN(amount) || amount < 0 || amount > total) {
+    paymentError.value = `Le montant encaissé doit être compris entre 0 et ${formatNumber(total)} MAD.`
+    return
+  }
+
+  savingPayment.value = true
+  try {
+    const { data } = await api.patch(`/reservations/${target.id}/payment`, {
+      paymentStatus: paymentForm.paymentStatus,
+      amountPaid: amount,
+    })
+    replaceReservationInList(data)
+    actionSuccess.value = `Paiement mis à jour pour ${target.reference} (${paymentLabels[data.paymentStatus]} — ${formatNumber(data.amountPaid)} MAD).`
+    closePaymentModal()
+  } catch (err) {
+    paymentError.value =
+      err.response?.data?.error?.message ||
+      'Erreur lors de la mise à jour du paiement.'
+  } finally {
+    savingPayment.value = false
+  }
+}
+
 onMounted(() => {
   fetchReservations()
 })
@@ -316,7 +393,7 @@ onMounted(() => {
           Espace Agent — Suivi des locations
         </h1>
         <p class="page-subtitle" style="margin-bottom: 0">
-          Validez les demandes, enregistrez les départs (check-out) et les retours (check-in) avec calcul automatique des pénalités.
+          Validez les demandes, enregistrez les départs/retours et suivez les règlements sur place en MAD.
         </p>
       </div>
     </div>
@@ -432,7 +509,10 @@ onMounted(() => {
           <div class="res-price-summary">
             <div class="res-total">{{ formatNumber(res.totalPrice) }} MAD</div>
             <div class="res-paid-sub">
-              Encaissé : {{ formatNumber(res.amountPaid) }} MAD
+              Encaissé : <strong>{{ formatNumber(res.amountPaid) }} MAD</strong>
+              <template v-if="canEditPayment(res)">
+                • Reste : <strong>{{ formatNumber(remainingAmount(res)) }} MAD</strong>
+              </template>
             </div>
           </div>
         </div>
@@ -502,14 +582,7 @@ onMounted(() => {
         </div>
 
         <!-- Barre d'actions Agent -->
-        <div
-          v-if="
-            res.status === 'EN_ATTENTE' ||
-            res.status === 'CONFIRMEE' ||
-            res.status === 'EN_COURS'
-          "
-          class="res-actions-bar"
-        >
+        <div v-if="canEditPayment(res)" class="res-actions-bar">
           <template v-if="res.status === 'EN_ATTENTE'">
             <button
               type="button"
@@ -548,6 +621,14 @@ onMounted(() => {
               Retour (Check-in)
             </button>
           </template>
+
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            @click="openPaymentModal(res)"
+          >
+            Paiement
+          </button>
         </div>
       </article>
     </div>
@@ -792,6 +873,92 @@ onMounted(() => {
         </form>
       </div>
     </div>
+
+    <!-- Modale Paiement sur place (S3-04) -->
+    <div
+      v-if="paymentTarget"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      @click.self="closePaymentModal"
+    >
+      <div class="modal-card card">
+        <div class="modal-header">
+          <h2 class="modal-title">
+            Suivi du paiement — {{ paymentTarget.reference }}
+          </h2>
+          <button type="button" class="alert-close" @click="closePaymentModal">&times;</button>
+        </div>
+
+        <p class="modal-desc">
+          Enregistrez le règlement sur place en agence pour le dossier de
+          <strong>{{ paymentTarget.user?.firstName }} {{ paymentTarget.user?.lastName }}</strong>.
+        </p>
+
+        <div v-if="paymentError" class="alert alert-error" role="alert">
+          <strong>{{ paymentError }}</strong>
+        </div>
+
+        <form class="form-grid" @submit.prevent="submitPayment" novalidate>
+          <div class="payment-summary-box">
+            <div class="preview-row">
+              <span>Montant total à régler</span>
+              <strong>{{ formatNumber(paymentTarget.totalPrice) }} MAD</strong>
+            </div>
+            <div class="preview-row">
+              <span>Reste à payer</span>
+              <strong style="color: var(--primary)">{{ formatNumber(paymentRemaining) }} MAD</strong>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="pay-status">Statut du paiement *</label>
+            <select
+              id="pay-status"
+              v-model="paymentForm.paymentStatus"
+              class="form-select"
+              @change="handlePaymentStatusChange"
+            >
+              <option value="NON_PAYE">Non payé</option>
+              <option value="PARTIELLEMENT_PAYE">Partiellement payé (acompte)</option>
+              <option value="PAYE">Payé intégralement</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="pay-amount">Montant encaissé (MAD) *</label>
+            <input
+              id="pay-amount"
+              v-model.number="paymentForm.amountPaid"
+              type="number"
+              min="0"
+              :max="paymentTarget.totalPrice"
+              step="0.01"
+              class="form-input"
+              :readonly="paymentForm.paymentStatus !== 'PARTIELLEMENT_PAYE'"
+              required
+            />
+            <span class="form-hint">
+              Compris entre 0 et {{ formatNumber(paymentTarget.totalPrice) }} MAD.
+            </span>
+          </div>
+
+          <div class="modal-actions">
+            <button
+              type="button"
+              class="btn btn-outline"
+              :disabled="savingPayment"
+              @click="closePaymentModal"
+            >
+              Annuler
+            </button>
+            <button type="submit" class="btn btn-primary" :disabled="savingPayment">
+              {{ savingPayment ? 'Enregistrement...' : 'Enregistrer le paiement' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -977,6 +1144,17 @@ onMounted(() => {
   background: #fffbeb;
   border-color: #fde68a;
   color: #92400e;
+}
+
+.payment-summary-box {
+  padding: 0.85rem 1rem;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  font-size: 0.88rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
 }
 
 .preview-row {
