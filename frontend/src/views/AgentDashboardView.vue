@@ -9,6 +9,18 @@ const actionSuccess = ref('')
 const actionError = ref('')
 const processingId = ref(null)
 
+const activeAgentTab = ref('RESERVATIONS')
+const maintenances = ref([])
+const fleetVehicles = ref([])
+const loadingMaintenances = ref(false)
+const reportingMaintenance = ref(false)
+const reportError = ref('')
+const reportForm = reactive({
+  vehicleId: '',
+  type: 'PNEUS',
+  description: '',
+})
+
 const filters = reactive({
   search: '',
   status: '',
@@ -102,6 +114,32 @@ const paymentLabels = {
   NON_PAYE: 'Non payé',
   PARTIELLEMENT_PAYE: 'Partiellement payé',
   PAYE: 'Payé',
+}
+
+const maintenanceTypeLabels = {
+  VIDANGE: 'Vidange',
+  REVISION: 'Révision',
+  REPARATION: 'Réparation',
+  CONTROLE_TECHNIQUE: 'Contrôle technique',
+  PNEUS: 'Pneumatiques',
+  CARROSSERIE: 'Carrosserie',
+  AUTRE: 'Autre',
+}
+
+const maintenanceStatusLabels = {
+  SIGNALEE: 'Signalée',
+  PLANIFIEE: 'Planifiée',
+  EN_COURS: 'En cours',
+  TERMINEE: 'Terminée',
+  ANNULEE: 'Annulée',
+}
+
+function maintenanceBadgeClass(status) {
+  if (status === 'SIGNALEE') return 'badge badge-amber'
+  if (status === 'PLANIFIEE') return 'badge badge-blue'
+  if (status === 'EN_COURS') return 'badge badge-purple'
+  if (status === 'TERMINEE') return 'badge badge-emerald'
+  return 'badge badge-slate'
 }
 
 function reservationStatusClass(status) {
@@ -405,7 +443,59 @@ async function submitPayment() {
 
 onMounted(() => {
   fetchReservations()
+  fetchAgentMaintenances()
 })
+
+async function fetchAgentMaintenances() {
+  loadingMaintenances.value = true
+  try {
+    const [maintRes, vehRes] = await Promise.all([
+      api.get('/maintenances'),
+      api.get('/vehicles', { params: { limit: 100 } }),
+    ])
+    maintenances.value = Array.isArray(maintRes.data) ? maintRes.data : maintRes.data.data || []
+    fleetVehicles.value = vehRes.data.data || []
+    if (!reportForm.vehicleId && fleetVehicles.value.length > 0) {
+      reportForm.vehicleId = fleetVehicles.value[0].id
+    }
+  } catch {
+    // Chargement silencieux en arrière-plan
+  } finally {
+    loadingMaintenances.value = false
+  }
+}
+
+async function submitMaintenanceReport() {
+  reportError.value = ''
+  actionSuccess.value = ''
+
+  if (!reportForm.vehicleId) {
+    reportError.value = 'Veuillez sélectionner le véhicule concerné.'
+    return
+  }
+  if (!reportForm.description.trim()) {
+    reportError.value = 'Veuillez décrire l’anomalie ou le besoin de maintenance constaté.'
+    return
+  }
+
+  reportingMaintenance.value = true
+  try {
+    const { data } = await api.post('/maintenances', {
+      vehicleId: Number(reportForm.vehicleId),
+      type: reportForm.type,
+      description: reportForm.description.trim(),
+    })
+    maintenances.value = [data, ...maintenances.value]
+    reportForm.description = ''
+    actionSuccess.value = 'Signalement de maintenance transmis à l’administrateur.'
+  } catch (err) {
+    reportError.value =
+      err.response?.data?.error?.message ||
+      'Impossible d’enregistrer le signalement.'
+  } finally {
+    reportingMaintenance.value = false
+  }
+}
 </script>
 
 <template>
@@ -414,12 +504,31 @@ onMounted(() => {
       <div>
         <span class="badge badge-amber">Opérations Comptoir</span>
         <h1 class="page-title" style="margin-top: 0.45rem">
-          Espace Agent — Suivi des locations
+          Espace Agent — Comptoir &amp; Suivi
         </h1>
         <p class="page-subtitle" style="margin-bottom: 0">
-          Validez les demandes, enregistrez les départs/retours et suivez les règlements sur place en MAD.
+          Validez les demandes, gérez les départs/retours, les paiements sur place et signalez tout incident technique.
         </p>
       </div>
+    </div>
+
+    <div class="agent-tabs">
+      <button
+        type="button"
+        class="agent-tab-btn"
+        :class="{ active: activeAgentTab === 'RESERVATIONS' }"
+        @click="activeAgentTab = 'RESERVATIONS'"
+      >
+        Dossiers de location ({{ reservations.length }})
+      </button>
+      <button
+        type="button"
+        class="agent-tab-btn"
+        :class="{ active: activeAgentTab === 'MAINTENANCES' }"
+        @click="activeAgentTab = 'MAINTENANCES'"
+      >
+        Signaler un incident / Maintenances ({{ maintenances.length }})
+      </button>
     </div>
 
     <div v-if="actionSuccess" class="alert alert-success alert-dismissible" role="status">
@@ -431,6 +540,8 @@ onMounted(() => {
       <span><strong>{{ actionError }}</strong></span>
       <button type="button" class="alert-close" @click="actionError = ''">&times;</button>
     </div>
+
+    <template v-if="activeAgentTab === 'RESERVATIONS'">
 
     <!-- Barre de filtres -->
     <section class="card" style="margin-bottom: 1.25rem; padding: 1.25rem">
@@ -665,6 +776,98 @@ onMounted(() => {
           </button>
         </div>
       </article>
+    </div>
+    </template>
+
+    <!-- Onglet Signalement Maintenance (S3-06) -->
+    <div v-else class="maint-agent-grid">
+      <section class="card">
+        <h2 style="margin: 0 0 0.35rem; font-size: 1.12rem">
+          Signaler un incident / besoin de maintenance
+        </h2>
+        <p style="margin: 0 0 1.1rem; font-size: 0.86rem; color: var(--text-muted)">
+          Tout signalement est créé avec le statut <strong>Signalée</strong> pour planification par l’administrateur.
+        </p>
+
+        <div v-if="reportError" class="alert alert-error" role="alert">
+          <strong>{{ reportError }}</strong>
+        </div>
+
+        <form class="form-grid" @submit.prevent="submitMaintenanceReport" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="rep-vehicle">Véhicule concerné *</label>
+            <select id="rep-vehicle" v-model="reportForm.vehicleId" class="form-select" required>
+              <option value="" disabled>Sélectionner un véhicule...</option>
+              <option v-for="v in fleetVehicles" :key="v.id" :value="v.id">
+                {{ v.brand }} {{ v.model }} — {{ v.plateNumber }}
+              </option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="rep-type">Type d’anomalie / entretien *</label>
+            <select id="rep-type" v-model="reportForm.type" class="form-select">
+              <option value="PNEUS">Pneumatiques</option>
+              <option value="VIDANGE">Vidange</option>
+              <option value="REVISION">Révision</option>
+              <option value="REPARATION">Réparation mécanique</option>
+              <option value="CARROSSERIE">Carrosserie</option>
+              <option value="CONTROLE_TECHNIQUE">Contrôle technique</option>
+              <option value="AUTRE">Autre</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="rep-desc">Description constatée *</label>
+            <textarea
+              id="rep-desc"
+              v-model="reportForm.description"
+              rows="3"
+              class="form-input"
+              placeholder="Ex : Usure avancée pneu avant gauche constatée au retour..."
+              required
+            ></textarea>
+          </div>
+
+          <button type="submit" class="btn btn-primary" :disabled="reportingMaintenance">
+            {{ reportingMaintenance ? 'Envoi...' : 'Transmettre le signalement' }}
+          </button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2 style="margin: 0 0 1rem; font-size: 1.12rem">
+          Historique des signalements &amp; maintenances
+        </h2>
+
+        <div v-if="loadingMaintenances" class="empty-desc">
+          Chargement des signalements...
+        </div>
+        <div v-else-if="maintenances.length === 0" class="empty-desc">
+          Aucun signalement ou maintenance enregistré pour le moment.
+        </div>
+        <div v-else class="maint-list">
+          <div v-for="m in maintenances" :key="m.id" class="maint-item">
+            <div class="maint-item-top">
+              <strong>
+                {{ m.vehicle?.brand }} {{ m.vehicle?.model }} ({{ m.vehicle?.plateNumber }})
+              </strong>
+              <span :class="maintenanceBadgeClass(m.status)">
+                {{ maintenanceStatusLabels[m.status] || m.status }}
+              </span>
+            </div>
+            <div class="info-sub">
+              <strong>{{ maintenanceTypeLabels[m.type] || m.type }}</strong> — {{ m.description }}
+            </div>
+            <div class="info-sub">
+              <template v-if="m.startDate && m.endDate">
+                Planifiée du {{ m.startDate }} au {{ m.endDate }} •
+              </template>
+              Signalé par {{ m.reportedBy?.firstName }} {{ m.reportedBy?.lastName }}
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
 
     <!-- Modale Refus motivé (S3-01) -->
@@ -998,7 +1201,67 @@ onMounted(() => {
 
 <style scoped>
 .agent-header {
-  margin-bottom: 1.35rem;
+  margin-bottom: 1rem;
+}
+
+.agent-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 1.25rem;
+}
+
+.agent-tab-btn {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 0.65rem 1rem;
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.agent-tab-btn.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+.maint-agent-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (min-width: 900px) {
+  .maint-agent-grid {
+    grid-template-columns: 0.95fr 1.05fr;
+  }
+}
+
+.maint-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.maint-item {
+  padding: 0.8rem 0.95rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+}
+
+.maint-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  margin-bottom: 0.25rem;
 }
 
 .agent-filters {

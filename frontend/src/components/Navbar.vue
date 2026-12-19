@@ -62,6 +62,7 @@ async function handleLogout() {
         <template v-else-if="authStore.userRole === 'ADMIN'">
           <RouterLink to="/admin" class="nav-link">Espace Admin</RouterLink>
           <RouterLink to="/admin/vehicles" class="nav-link">Parc auto</RouterLink>
+          <RouterLink to="/admin/maintenances" class="nav-link">Maintenances</RouterLink>
           <RouterLink to="/admin/users" class="nav-link">Utilisateurs</RouterLink>
           <RouterLink to="/agent" class="nav-link">Espace Agent</RouterLink>
           <RouterLink to="/profile" class="nav-link">Mon profil</RouterLink>

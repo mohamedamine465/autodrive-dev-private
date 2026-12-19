@@ -8,6 +8,7 @@ import ClientReservationsView from '@/views/ClientReservationsView.vue'
 import AgentDashboardView from '@/views/AgentDashboardView.vue'
 import AdminDashboardView from '@/views/AdminDashboardView.vue'
 import AdminVehiclesView from '@/views/AdminVehiclesView.vue'
+import AdminMaintenancesView from '@/views/AdminMaintenancesView.vue'
 import AdminUsersView from '@/views/AdminUsersView.vue'
 import NotFoundView from '@/views/NotFoundView.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -65,6 +66,12 @@ const router = createRouter({
       path: '/admin/vehicles',
       name: 'admin-vehicles',
       component: AdminVehiclesView,
+      meta: { requiresAuth: true, roles: ['ADMIN'] },
+    },
+    {
+      path: '/admin/maintenances',
+      name: 'admin-maintenances',
+      component: AdminMaintenancesView,
       meta: { requiresAuth: true, roles: ['ADMIN'] },
     },
     {
