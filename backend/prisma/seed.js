@@ -92,7 +92,108 @@ async function main() {
     });
   }
 
-  console.log('Seed terminé : 1 Admin, 1 Agent, 2 Clients et 4 options créés.');
+  const vehicles = [
+    {
+      brand: 'Dacia',
+      model: 'Sandero',
+      year: 2024,
+      plateNumber: '24150-A-40',
+      category: 'CITADINE',
+      fuelType: 'ESSENCE',
+      transmission: 'MANUELLE',
+      seats: 5,
+      dailyPrice: 250,
+      mileage: 18400,
+      status: 'DISPONIBLE',
+      description:
+        'Citadine économique et maniable, climatisée avec connectivité Bluetooth, idéale pour les trajets urbains.',
+    },
+    {
+      brand: 'Dacia',
+      model: 'Duster',
+      year: 2024,
+      plateNumber: '12458-A-40',
+      category: 'SUV',
+      fuelType: 'DIESEL',
+      transmission: 'MANUELLE',
+      seats: 5,
+      dailyPrice: 420,
+      mileage: 24500,
+      status: 'DISPONIBLE',
+      description:
+        'SUV robuste et spacieux à faible consommation diesel, adapté aux escapades familiales et longs parcours.',
+    },
+    {
+      brand: 'Renault',
+      model: 'Clio 5',
+      year: 2025,
+      plateNumber: '33109-B-40',
+      category: 'CITADINE',
+      fuelType: 'DIESEL',
+      transmission: 'MANUELLE',
+      seats: 5,
+      dailyPrice: 290,
+      mileage: 11200,
+      status: 'DISPONIBLE',
+      description:
+        'Citadine polyvalente dotée d’un écran tactile multimédia, radar de recul et régulateur de vitesse.',
+    },
+    {
+      brand: 'Peugeot',
+      model: '2008',
+      year: 2025,
+      plateNumber: '58210-A-40',
+      category: 'SUV',
+      fuelType: 'HYBRIDE',
+      transmission: 'AUTOMATIQUE',
+      seats: 5,
+      dailyPrice: 560,
+      mileage: 9600,
+      status: 'DISPONIBLE',
+      description:
+        'SUV compact hybride avec boîte automatique souple, cockpit digital i-Cockpit et aides à la conduite.',
+    },
+    {
+      brand: 'Volkswagen',
+      model: 'Passat',
+      year: 2024,
+      plateNumber: '61042-D-40',
+      category: 'BERLINE',
+      fuelType: 'DIESEL',
+      transmission: 'AUTOMATIQUE',
+      seats: 5,
+      dailyPrice: 680,
+      mileage: 21900,
+      status: 'DISPONIBLE',
+      description:
+        'Berline routière confortable à boîte DSG, grand coffre et insonorisation soignée pour déplacements professionnels.',
+    },
+    {
+      brand: 'Mercedes',
+      model: 'Classe C',
+      year: 2025,
+      plateNumber: '90015-A-40',
+      category: 'LUXE',
+      fuelType: 'HYBRIDE',
+      transmission: 'AUTOMATIQUE',
+      seats: 5,
+      dailyPrice: 1150,
+      mileage: 7800,
+      status: 'DISPONIBLE',
+      description:
+        'Berline de prestige aux finitions cuir, boîte automatique 9G-TRONIC, toit ouvrant et confort haut de gamme.',
+    },
+  ];
+
+  for (const v of vehicles) {
+    await prisma.vehicle.upsert({
+      where: { plateNumber: v.plateNumber },
+      update: {},
+      create: v,
+    });
+  }
+
+  console.log('Seed terminé : 1 Admin, 1 Agent, 2 Clients, 4 options et 6 véhicules créés.');
 }
 
 main()
