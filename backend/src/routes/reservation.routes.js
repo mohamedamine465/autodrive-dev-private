@@ -9,5 +9,11 @@ router.post('/', authenticate, authorize('CLIENT'), reservationController.create
 router.get('/', authenticate, reservationController.listReservations);
 router.get('/:id', authenticate, reservationController.getReservationById);
 router.patch('/:id/cancel', authenticate, reservationController.cancelReservation);
+router.patch(
+  '/:id/validate',
+  authenticate,
+  authorize('AGENT', 'ADMIN'),
+  reservationController.validateReservation
+);
 
 module.exports = router;

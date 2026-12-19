@@ -1,32 +1,628 @@
 <script setup>
-import { useAuthStore } from '@/stores/auth'
+import { computed, onMounted, reactive, ref } from 'vue'
+import api from '@/services/api'
 
-const authStore = useAuthStore()
+const reservations = ref([])
+const loading = ref(false)
+const listError = ref('')
+const actionSuccess = ref('')
+const actionError = ref('')
+const processingId = ref(null)
+
+const filters = reactive({
+  search: '',
+  status: '',
+  paymentStatus: '',
+  overdueOnly: false,
+})
+
+// Modale de refus motivé
+const refuseTarget = ref(null)
+const refusalReason = ref('')
+const refusing = ref(false)
+const refuseError = ref('')
+
+const todayStr = computed(() => new Date().toISOString().slice(0, 10))
+
+const statusLabels = {
+  EN_ATTENTE: 'En attente',
+  CONFIRMEE: 'Confirmée',
+  EN_COURS: 'En cours',
+  TERMINEE: 'Terminée',
+  REFUSEE: 'Refusée',
+  ANNULEE: 'Annulée',
+}
+
+const paymentLabels = {
+  NON_PAYE: 'Non payé',
+  PARTIELLEMENT_PAYE: 'Partiellement payé',
+  PAYE: 'Payé',
+}
+
+function reservationStatusClass(status) {
+  if (status === 'EN_ATTENTE') return 'badge badge-amber'
+  if (status === 'CONFIRMEE' || status === 'EN_COURS') return 'badge badge-blue'
+  if (status === 'TERMINEE') return 'badge badge-emerald'
+  return 'badge badge-danger'
+}
+
+function paymentStatusClass(paymentStatus) {
+  if (paymentStatus === 'PAYE') return 'badge badge-emerald'
+  if (paymentStatus === 'PARTIELLEMENT_PAYE') return 'badge badge-amber'
+  return 'badge badge-slate'
+}
+
+function isOverdue(res) {
+  return res.status === 'EN_COURS' && res.endDate < todayStr.value
+}
+
+function formatNumber(val) {
+  return new Intl.NumberFormat('fr-MA').format(Number(val || 0))
+}
+
+function replaceReservationInList(updated) {
+  const idx = reservations.value.findIndex((r) => r.id === updated.id)
+  if (idx !== -1) {
+    reservations.value[idx] = updated
+  }
+}
+
+async function fetchReservations() {
+  loading.value = true
+  listError.value = ''
+  try {
+    const params = {}
+    if (filters.status) params.status = filters.status
+    if (filters.paymentStatus) params.paymentStatus = filters.paymentStatus
+    if (filters.search.trim()) params.search = filters.search.trim()
+    if (filters.overdueOnly) params.overdueOnly = 'true'
+
+    const { data } = await api.get('/reservations', { params })
+    reservations.value = Array.isArray(data) ? data : data.data || []
+  } catch (err) {
+    listError.value =
+      err.response?.data?.error?.message ||
+      'Impossible de charger les réservations de l’agence.'
+  } finally {
+    loading.value = false
+  }
+}
+
+function resetFilters() {
+  filters.search = ''
+  filters.status = ''
+  filters.paymentStatus = ''
+  filters.overdueOnly = false
+  fetchReservations()
+}
+
+async function handleConfirmReservation(res) {
+  actionSuccess.value = ''
+  actionError.value = ''
+  processingId.value = res.id
+  try {
+    const { data } = await api.patch(`/reservations/${res.id}/validate`, {
+      decision: 'CONFIRMEE',
+    })
+    replaceReservationInList(data)
+    actionSuccess.value = `La réservation ${res.reference} a été confirmée avec succès.`
+  } catch (err) {
+    actionError.value =
+      err.response?.data?.error?.message ||
+      'Impossible de confirmer cette réservation.'
+  } finally {
+    processingId.value = null
+  }
+}
+
+function openRefuseModal(res) {
+  refuseTarget.value = res
+  refusalReason.value = ''
+  refuseError.value = ''
+}
+
+function closeRefuseModal() {
+  refuseTarget.value = null
+  refusalReason.value = ''
+  refuseError.value = ''
+}
+
+async function submitRefusal() {
+  if (!refuseTarget.value) return
+  refuseError.value = ''
+
+  if (!refusalReason.value.trim()) {
+    refuseError.value = 'Veuillez saisir un motif de refus clair pour le client.'
+    return
+  }
+
+  refusing.value = true
+  try {
+    const target = refuseTarget.value
+    const { data } = await api.patch(`/reservations/${target.id}/validate`, {
+      decision: 'REFUSEE',
+      refusalReason: refusalReason.value.trim(),
+    })
+    replaceReservationInList(data)
+    actionSuccess.value = `La demande ${target.reference} a été refusée.`
+    closeRefuseModal()
+  } catch (err) {
+    refuseError.value =
+      err.response?.data?.error?.message ||
+      'Erreur lors du refus de la réservation.'
+  } finally {
+    refusing.value = false
+  }
+}
+
+onMounted(() => {
+  fetchReservations()
+})
 </script>
 
 <template>
-  <section class="card">
-    <span class="badge badge-amber">Espace Comptoir — Agent</span>
-    <h1 class="page-title" style="margin-top: 0.75rem">
-      Espace Agent
-    </h1>
-    <p class="page-subtitle">
-      Bonjour <strong>{{ authStore.user?.firstName }} {{ authStore.user?.lastName }}</strong>. Cet espace protégé accueillera au Sprint 3 les opérations quotidiennes du comptoir.
-    </p>
-
-    <div class="feature-grid">
-      <div class="feature-box">
-        <h3>Validation des réservations</h3>
-        <p>Confirmation ou refus motivé des demandes clients en attente.</p>
-      </div>
-      <div class="feature-box">
-        <h3>Départs &amp; Retours</h3>
-        <p>Enregistrement du kilométrage (check-out / check-in) et calcul automatique des retards.</p>
-      </div>
-      <div class="feature-box">
-        <h3>Paiements &amp; Signalements</h3>
-        <p>Suivi des règlements sur place en MAD et remontée des besoins de maintenance.</p>
+  <div>
+    <div class="agent-header">
+      <div>
+        <span class="badge badge-amber">Opérations Comptoir</span>
+        <h1 class="page-title" style="margin-top: 0.45rem">
+          Espace Agent — Suivi des locations
+        </h1>
+        <p class="page-subtitle" style="margin-bottom: 0">
+          Validez les demandes en attente et supervisez les contrats clients de l’agence.
+        </p>
       </div>
     </div>
-  </section>
+
+    <div v-if="actionSuccess" class="alert alert-success alert-dismissible" role="status">
+      <span>{{ actionSuccess }}</span>
+      <button type="button" class="alert-close" @click="actionSuccess = ''">&times;</button>
+    </div>
+
+    <div v-if="actionError" class="alert alert-error alert-dismissible" role="alert">
+      <span><strong>{{ actionError }}</strong></span>
+      <button type="button" class="alert-close" @click="actionError = ''">&times;</button>
+    </div>
+
+    <!-- Barre de filtres -->
+    <section class="card" style="margin-bottom: 1.25rem; padding: 1.25rem">
+      <form class="agent-filters" @submit.prevent="fetchReservations">
+        <div class="form-group">
+          <label class="form-label" for="ag-search">Recherche</label>
+          <input
+            id="ag-search"
+            v-model="filters.search"
+            type="text"
+            class="form-input"
+            placeholder="Référence RES-..., client, véhicule, plaque..."
+          />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="ag-status">Statut réservation</label>
+          <select
+            id="ag-status"
+            v-model="filters.status"
+            class="form-select"
+            @change="fetchReservations"
+          >
+            <option value="">Tous les statuts</option>
+            <option value="EN_ATTENTE">En attente</option>
+            <option value="CONFIRMEE">Confirmée</option>
+            <option value="EN_COURS">En cours</option>
+            <option value="TERMINEE">Terminée</option>
+            <option value="REFUSEE">Refusée</option>
+            <option value="ANNULEE">Annulée</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="ag-payment">Statut paiement</label>
+          <select
+            id="ag-payment"
+            v-model="filters.paymentStatus"
+            class="form-select"
+            @change="fetchReservations"
+          >
+            <option value="">Tous</option>
+            <option value="NON_PAYE">Non payé</option>
+            <option value="PARTIELLEMENT_PAYE">Partiellement payé</option>
+            <option value="PAYE">Payé</option>
+          </select>
+        </div>
+
+        <div class="overdue-check-wrap">
+          <label class="overdue-checkbox">
+            <input
+              v-model="filters.overdueOnly"
+              type="checkbox"
+              @change="fetchReservations"
+            />
+            <span>En retard uniquement</span>
+          </label>
+        </div>
+
+        <div class="filter-btns">
+          <button type="submit" class="btn btn-primary">Filtrer</button>
+          <button type="button" class="btn btn-outline" @click="resetFilters">
+            Réinitialiser
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <div v-if="listError" class="alert alert-error" role="alert">
+      <strong>{{ listError }}</strong>
+    </div>
+
+    <div v-if="loading" class="card empty-box">
+      Chargement des dossiers de location...
+    </div>
+
+    <div v-else-if="reservations.length === 0" class="card empty-box">
+      <h2 class="empty-title">Aucune réservation trouvée</h2>
+      <p class="empty-desc">
+        Aucun dossier ne correspond aux filtres sélectionnés.
+      </p>
+    </div>
+
+    <div v-else class="agent-list">
+      <article v-for="res in reservations" :key="res.id" class="card agent-res-card">
+        <div class="res-top">
+          <div class="res-badges">
+            <span class="res-ref">{{ res.reference }}</span>
+            <span :class="reservationStatusClass(res.status)">
+              {{ statusLabels[res.status] || res.status }}
+            </span>
+            <span :class="paymentStatusClass(res.paymentStatus)">
+              {{ paymentLabels[res.paymentStatus] || res.paymentStatus }}
+            </span>
+            <span v-if="isOverdue(res)" class="badge badge-danger">
+              Retard de restitution
+            </span>
+          </div>
+
+          <div class="res-price-summary">
+            <div class="res-total">{{ formatNumber(res.totalPrice) }} MAD</div>
+            <div class="res-paid-sub">
+              Encaissé : {{ formatNumber(res.amountPaid) }} MAD
+            </div>
+          </div>
+        </div>
+
+        <div class="res-grid">
+          <div>
+            <div class="info-label">Client</div>
+            <div class="info-main">
+              <strong>{{ res.user?.firstName }} {{ res.user?.lastName }}</strong>
+            </div>
+            <div class="info-sub">
+              {{ res.user?.email }}
+              <template v-if="res.user?.phone"> • {{ res.user.phone }}</template>
+            </div>
+            <div v-if="res.user?.driverLicenseNumber" class="info-sub">
+              Permis : <strong>{{ res.user.driverLicenseNumber }}</strong>
+            </div>
+          </div>
+
+          <div>
+            <div class="info-label">Véhicule</div>
+            <div class="info-main">
+              <strong>{{ res.vehicle?.brand }} {{ res.vehicle?.model }}</strong>
+              ({{ res.vehicle?.year }})
+            </div>
+            <div class="info-sub">
+              Plaque : <strong>{{ res.vehicle?.plateNumber }}</strong> •
+              Km parc : {{ formatNumber(res.vehicle?.mileage) }} km
+            </div>
+          </div>
+
+          <div>
+            <div class="info-label">Période &amp; Tarification</div>
+            <div class="info-main">
+              Du <strong>{{ res.startDate }}</strong> au <strong>{{ res.endDate }}</strong>
+              ({{ res.daysCount }} j)
+            </div>
+            <div class="info-sub">
+              Tarif figé : {{ formatNumber(res.dailyPriceSnapshot) }} MAD/j
+              <template v-if="res.options?.length">
+                • {{ res.options.length }} option{{ res.options.length > 1 ? 's' : '' }}
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="res.refusalReason" class="reason-banner reason-danger">
+          <strong>Motif du refus :</strong> {{ res.refusalReason }}
+        </div>
+        <div v-if="res.cancellationReason" class="reason-banner">
+          <strong>Motif d’annulation :</strong> {{ res.cancellationReason }}
+        </div>
+
+        <!-- Barre d'actions Agent -->
+        <div v-if="res.status === 'EN_ATTENTE'" class="res-actions-bar">
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            :disabled="processingId === res.id"
+            @click="handleConfirmReservation(res)"
+          >
+            {{ processingId === res.id ? 'Confirmation...' : 'Confirmer la demande' }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-danger-outline btn-sm"
+            :disabled="processingId === res.id"
+            @click="openRefuseModal(res)"
+          >
+            Refuser
+          </button>
+        </div>
+      </article>
+    </div>
+
+    <!-- Modale Refus motivé -->
+    <div
+      v-if="refuseTarget"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      @click.self="closeRefuseModal"
+    >
+      <div class="modal-card card">
+        <div class="modal-header">
+          <h2 class="modal-title">Refuser la demande {{ refuseTarget.reference }}</h2>
+          <button type="button" class="alert-close" @click="closeRefuseModal">&times;</button>
+        </div>
+
+        <p class="modal-desc">
+          Indiquez le motif du refus qui sera communiqué au client
+          <strong>{{ refuseTarget.user?.firstName }} {{ refuseTarget.user?.lastName }}</strong>.
+        </p>
+
+        <div v-if="refuseError" class="alert alert-error" role="alert">
+          <strong>{{ refuseError }}</strong>
+        </div>
+
+        <form class="form-grid" @submit.prevent="submitRefusal" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="refusal-reason">Motif du refus *</label>
+            <textarea
+              id="refusal-reason"
+              v-model="refusalReason"
+              rows="3"
+              class="form-input"
+              placeholder="Ex : Véhicule immobilisé suite à un incident technique..."
+              required
+            ></textarea>
+          </div>
+
+          <div class="modal-actions">
+            <button
+              type="button"
+              class="btn btn-outline"
+              :disabled="refusing"
+              @click="closeRefuseModal"
+            >
+              Annuler
+            </button>
+            <button type="submit" class="btn btn-danger-outline" :disabled="refusing">
+              {{ refusing ? 'Enregistrement...' : 'Confirmer le refus' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
 </template>
+
+<style scoped>
+.agent-header {
+  margin-bottom: 1.35rem;
+}
+
+.agent-filters {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.85rem;
+  align-items: end;
+}
+
+@media (min-width: 960px) {
+  .agent-filters {
+    grid-template-columns: 1.6fr 1fr 1fr auto auto;
+  }
+}
+
+.overdue-check-wrap {
+  padding-bottom: 0.55rem;
+}
+
+.overdue-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+}
+
+.filter-btns {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.empty-box {
+  text-align: center;
+  padding: 2.5rem 1.5rem;
+}
+
+.empty-title {
+  margin: 0 0 0.35rem;
+  font-size: 1.18rem;
+}
+
+.empty-desc {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.agent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.agent-res-card {
+  padding: 1.3rem 1.5rem;
+}
+
+.res-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.res-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.res-ref {
+  font-family: monospace;
+  font-size: 0.92rem;
+  font-weight: 800;
+  background: #f1f5f9;
+  padding: 0.2rem 0.55rem;
+  border-radius: 6px;
+}
+
+.res-price-summary {
+  text-align: right;
+}
+
+.res-total {
+  font-size: 1.18rem;
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.res-paid-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.res-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.9rem;
+  padding-top: 0.95rem;
+}
+
+@media (min-width: 760px) {
+  .res-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.info-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  margin-bottom: 0.15rem;
+}
+
+.info-main {
+  font-size: 0.92rem;
+  color: var(--text);
+}
+
+.info-sub {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-top: 0.12rem;
+}
+
+.reason-banner {
+  margin-top: 0.85rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: 6px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  font-size: 0.83rem;
+}
+
+.reason-danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: #991b1b;
+}
+
+.badge-danger {
+  background: var(--danger-bg);
+  color: #991b1b;
+  border-color: var(--danger-border);
+}
+
+.res-actions-bar {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  z-index: 50;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 500px;
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.modal-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.modal-desc {
+  margin: 0 0 1rem;
+  font-size: 0.88rem;
+  color: #334155;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+}
+</style>
