@@ -9,6 +9,15 @@ const {
   getTodayUtcString,
 } = require('../utils/dateUtils');
 const { buildReservationPdfBuffer } = require('../utils/pdfGenerator');
+const {
+  roundAmount,
+  computePricingBreakdown,
+  isValidStatusTransition,
+  evaluateCancellationEligibility,
+  calculateLatePenalty,
+  isValidCheckOutMileage,
+  isValidCheckInMileage,
+} = require('../utils/businessRules');
 
 const ACTIVE_RESERVATION_STATUSES = ['EN_ATTENTE', 'CONFIRMEE', 'EN_COURS'];
 const ALL_RESERVATION_STATUSES = [
@@ -21,11 +30,6 @@ const ALL_RESERVATION_STATUSES = [
 ];
 const ALL_PAYMENT_STATUSES = ['NON_PAYE', 'PARTIELLEMENT_PAYE', 'PAYE'];
 const BLOCKING_MAINTENANCE_STATUSES = ['PLANIFIEE', 'EN_COURS'];
-const MS_24_HOURS = 24 * 60 * 60 * 1000;
-
-function roundAmount(value) {
-  return Number(Number(value).toFixed(2));
-}
 
 function parseReservationId(rawId) {
   const id = Number(rawId);
@@ -117,37 +121,6 @@ function validateAndParseOptionIds(optionIds, details) {
     }
   }
   return parsed;
-}
-
-function computePricingBreakdown(dailyPriceNumber, daysCount, activeOptions) {
-  const baseVehiclePrice = roundAmount(dailyPriceNumber * daysCount);
-  const options = activeOptions.map((opt) => {
-    const unitPrice = Number(opt.price);
-    const subtotal =
-      opt.pricingType === 'PER_DAY'
-        ? roundAmount(unitPrice * daysCount)
-        : roundAmount(unitPrice);
-
-    return {
-      optionId: opt.id,
-      name: opt.name,
-      pricingType: opt.pricingType,
-      unitPrice,
-      subtotal,
-    };
-  });
-
-  const optionsTotal = roundAmount(
-    options.reduce((acc, item) => acc + item.subtotal, 0)
-  );
-  const totalPrice = roundAmount(baseVehiclePrice + optionsTotal);
-
-  return {
-    baseVehiclePrice,
-    options,
-    optionsTotal,
-    totalPrice,
-  };
 }
 
 async function generateNextReference(tx) {
@@ -616,23 +589,14 @@ async function cancelReservation(req, res) {
     );
   }
 
-  if (reservation.status !== 'EN_ATTENTE' && reservation.status !== 'CONFIRMEE') {
-    throw new ApiError(
-      422,
-      'INVALID_TRANSITION',
-      `Impossible d’annuler une réservation ayant le statut ${reservation.status} (RG-06).`
-    );
-  }
+  const eligibility = evaluateCancellationEligibility({
+    status: reservation.status,
+    role: req.user.role,
+    startDate: reservation.startDate,
+  });
 
-  if (reservation.status === 'CONFIRMEE' && req.user.role === 'CLIENT') {
-    const msUntilStart = reservation.startDate.getTime() - Date.now();
-    if (msUntilStart < MS_24_HOURS) {
-      throw new ApiError(
-        422,
-        'CANCELLATION_WINDOW_EXPIRED',
-        'Une réservation confirmée ne peut plus être annulée à moins de 24 heures du départ (RG-04). Veuillez contacter l’agence.'
-      );
-    }
+  if (!eligibility.allowed) {
+    throw new ApiError(422, eligibility.code, eligibility.message);
   }
 
   const updated = await prisma.reservation.update({
@@ -698,7 +662,7 @@ async function validateReservation(req, res) {
     );
   }
 
-  if (reservation.status !== 'EN_ATTENTE') {
+  if (!isValidStatusTransition(reservation.status, decision)) {
     throw new ApiError(
       422,
       'INVALID_TRANSITION',
@@ -787,7 +751,7 @@ async function checkOutReservation(req, res) {
       );
     }
 
-    if (reservation.status !== 'CONFIRMEE') {
+    if (!isValidStatusTransition(reservation.status, 'EN_COURS')) {
       throw new ApiError(
         422,
         'INVALID_TRANSITION',
@@ -795,7 +759,7 @@ async function checkOutReservation(req, res) {
       );
     }
 
-    if (parsedStartMileage < reservation.vehicle.mileage) {
+    if (!isValidCheckOutMileage(parsedStartMileage, reservation.vehicle.mileage)) {
       throw new ApiError(
         422,
         'INVALID_MILEAGE',
@@ -896,7 +860,7 @@ async function checkInReservation(req, res) {
       );
     }
 
-    if (reservation.status !== 'EN_COURS') {
+    if (!isValidStatusTransition(reservation.status, 'TERMINEE')) {
       throw new ApiError(
         422,
         'INVALID_TRANSITION',
@@ -923,7 +887,7 @@ async function checkInReservation(req, res) {
         ? reservation.startMileage
         : reservation.vehicle.mileage;
 
-    if (parsedEndMileage < minRequiredMileage) {
+    if (!isValidCheckInMileage(parsedEndMileage, minRequiredMileage)) {
       throw new ApiError(
         422,
         'INVALID_MILEAGE',
@@ -932,13 +896,12 @@ async function checkInReservation(req, res) {
     }
 
     // RG-05 : calcul des pénalités de retard (+20 % par jour de retard)
-    const diffFromEnd = diffDaysUtc(reservation.endDate, parsedActualReturn);
-    const lateDays = diffFromEnd > 0 ? diffFromEnd : 0;
-    const dailySnapshot = Number(reservation.dailyPriceSnapshot);
-    const penaltyAmount =
-      lateDays > 0 ? Number((lateDays * dailySnapshot * 1.2).toFixed(2)) : 0;
-    const basePriceNumber = Number(reservation.basePrice);
-    const totalPrice = Number((basePriceNumber + penaltyAmount).toFixed(2));
+    const { lateDays, penaltyAmount, totalPrice } = calculateLatePenalty({
+      endDate: reservation.endDate,
+      actualReturnDate: parsedActualReturn,
+      dailyPriceSnapshot: reservation.dailyPriceSnapshot,
+      basePrice: reservation.basePrice,
+    });
 
     const amountPaidNumber = Number(reservation.amountPaid);
     let nextPaymentStatus = reservation.paymentStatus;
