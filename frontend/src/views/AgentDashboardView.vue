@@ -49,6 +49,7 @@ const paymentForm = reactive({
 })
 const savingPayment = ref(false)
 const paymentError = ref('')
+const downloadingPdfId = ref(null)
 
 const todayStr = computed(() => new Date().toISOString().slice(0, 10))
 
@@ -130,6 +131,29 @@ function remainingAmount(res) {
 
 function formatNumber(val) {
   return new Intl.NumberFormat('fr-MA').format(Number(val || 0))
+}
+
+async function handleDownloadPdf(res) {
+  downloadingPdfId.value = res.id
+  actionError.value = ''
+  try {
+    const response = await api.get(`/reservations/${res.id}/pdf`, {
+      responseType: 'blob',
+    })
+    const blob = new Blob([response.data], { type: 'application/pdf' })
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.setAttribute('download', `contrat-${res.reference}.pdf`)
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.URL.revokeObjectURL(url)
+  } catch {
+    actionError.value = `Impossible de générer le contrat PDF pour ${res.reference}.`
+  } finally {
+    downloadingPdfId.value = null
+  }
 }
 
 function replaceReservationInList(updated) {
@@ -582,7 +606,7 @@ onMounted(() => {
         </div>
 
         <!-- Barre d'actions Agent -->
-        <div v-if="canEditPayment(res)" class="res-actions-bar">
+        <div class="res-actions-bar">
           <template v-if="res.status === 'EN_ATTENTE'">
             <button
               type="button"
@@ -623,11 +647,21 @@ onMounted(() => {
           </template>
 
           <button
+            v-if="canEditPayment(res)"
             type="button"
             class="btn btn-outline btn-sm"
             @click="openPaymentModal(res)"
           >
             Paiement
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            :disabled="downloadingPdfId === res.id"
+            @click="handleDownloadPdf(res)"
+          >
+            {{ downloadingPdfId === res.id ? 'Génération PDF...' : 'Télécharger contrat PDF' }}
           </button>
         </div>
       </article>

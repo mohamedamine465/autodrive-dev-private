@@ -12,6 +12,7 @@ const cancelTarget = ref(null)
 const cancellationReason = ref('')
 const cancelling = ref(false)
 const cancelError = ref('')
+const downloadingPdfId = ref(null)
 
 const statusLabels = {
   EN_ATTENTE: 'En attente',
@@ -47,6 +48,29 @@ function canCancel(reservation) {
 
 function formatNumber(val) {
   return new Intl.NumberFormat('fr-MA').format(Number(val || 0))
+}
+
+async function handleDownloadPdf(res) {
+  downloadingPdfId.value = res.id
+  errorMessage.value = ''
+  try {
+    const response = await api.get(`/reservations/${res.id}/pdf`, {
+      responseType: 'blob',
+    })
+    const blob = new Blob([response.data], { type: 'application/pdf' })
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.setAttribute('download', `contrat-${res.reference}.pdf`)
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.URL.revokeObjectURL(url)
+  } catch {
+    errorMessage.value = `Impossible de télécharger le contrat PDF pour ${res.reference}.`
+  } finally {
+    downloadingPdfId.value = null
+  }
 }
 
 async function fetchReservations() {
@@ -200,8 +224,17 @@ onMounted(() => {
             </div>
           </div>
 
-          <div v-if="canCancel(res)" class="res-actions">
+          <div class="res-actions" style="display: flex; flex-wrap: wrap; gap: 0.5rem">
             <button
+              type="button"
+              class="btn btn-outline btn-sm"
+              :disabled="downloadingPdfId === res.id"
+              @click="handleDownloadPdf(res)"
+            >
+              {{ downloadingPdfId === res.id ? 'Génération PDF...' : 'Télécharger contrat PDF' }}
+            </button>
+            <button
+              v-if="canCancel(res)"
               type="button"
               class="btn btn-danger-outline btn-sm"
               @click="openCancelModal(res)"

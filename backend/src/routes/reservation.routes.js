@@ -7,6 +7,7 @@ const router = express.Router();
 router.post('/quote', reservationController.calculateQuote);
 router.post('/', authenticate, authorize('CLIENT'), reservationController.createReservation);
 router.get('/', authenticate, reservationController.listReservations);
+router.get('/:id/pdf', authenticate, reservationController.downloadReservationPdf);
 router.get('/:id', authenticate, reservationController.getReservationById);
 router.patch('/:id/cancel', authenticate, reservationController.cancelReservation);
 router.patch(

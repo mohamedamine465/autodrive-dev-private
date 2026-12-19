@@ -8,6 +8,7 @@ const {
   diffDaysUtc,
   getTodayUtcString,
 } = require('../utils/dateUtils');
+const { buildReservationPdfBuffer } = require('../utils/pdfGenerator');
 
 const ACTIVE_RESERVATION_STATUSES = ['EN_ATTENTE', 'CONFIRMEE', 'EN_COURS'];
 const ALL_RESERVATION_STATUSES = [
@@ -1092,6 +1093,46 @@ async function updateReservationPayment(req, res) {
   return res.status(200).json(serializeReservation(updated));
 }
 
+async function downloadReservationPdf(req, res) {
+  const reservationId = parseReservationId(req.params.id);
+
+  const reservation = await prisma.reservation.findUnique({
+    where: { id: reservationId },
+    include: {
+      vehicle: true,
+      user: true,
+      options: {
+        include: { option: true },
+      },
+    },
+  });
+
+  if (!reservation) {
+    throw new ApiError(
+      404,
+      'RESERVATION_NOT_FOUND',
+      'Réservation introuvable.'
+    );
+  }
+
+  if (req.user.role === 'CLIENT' && reservation.userId !== req.user.id) {
+    throw new ApiError(
+      403,
+      'FORBIDDEN',
+      'Accès interdit : vous ne pouvez pas télécharger le contrat d’un autre client.'
+    );
+  }
+
+  const pdfBuffer = await buildReservationPdfBuffer(reservation);
+  const filename = `contrat-${reservation.reference}.pdf`;
+
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('Content-Length', pdfBuffer.length);
+
+  return res.status(200).send(pdfBuffer);
+}
+
 module.exports = {
   roundAmount,
   serializeReservation,
@@ -1106,4 +1147,5 @@ module.exports = {
   checkOutReservation,
   checkInReservation,
   updateReservationPayment,
+  downloadReservationPdf,
 };
