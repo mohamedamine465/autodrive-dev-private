@@ -726,6 +726,114 @@ async function validateReservation(req, res) {
   return res.status(200).json(serializeReservation(updated));
 }
 
+async function checkOutReservation(req, res) {
+  const reservationId = parseReservationId(req.params.id);
+  const { startMileage, checkOutNotes } = req.body || {};
+
+  const details = [];
+  if (
+    startMileage === undefined ||
+    startMileage === null ||
+    startMileage === '' ||
+    !Number.isInteger(Number(startMileage))
+  ) {
+    details.push({
+      field: 'startMileage',
+      message: 'Le kilométrage de départ est requis et doit être un nombre entier.',
+    });
+  }
+
+  if (
+    checkOutNotes !== undefined &&
+    checkOutNotes !== null &&
+    typeof checkOutNotes !== 'string'
+  ) {
+    details.push({
+      field: 'checkOutNotes',
+      message: 'Les observations de départ doivent être une chaîne de caractères.',
+    });
+  }
+
+  if (details.length > 0) {
+    throw new ApiError(
+      400,
+      'VALIDATION_ERROR',
+      'Les données de départ (check-out) sont invalides.',
+      details
+    );
+  }
+
+  const parsedStartMileage = Number(startMileage);
+  if (parsedStartMileage < 0) {
+    throw new ApiError(
+      422,
+      'INVALID_MILEAGE',
+      'Le kilométrage de départ ne peut pas être négatif (RG-07).'
+    );
+  }
+
+  const updatedReservation = await prisma.$transaction(async (tx) => {
+    const reservation = await tx.reservation.findUnique({
+      where: { id: reservationId },
+      include: { vehicle: true },
+    });
+
+    if (!reservation) {
+      throw new ApiError(
+        404,
+        'RESERVATION_NOT_FOUND',
+        'Réservation introuvable.'
+      );
+    }
+
+    if (reservation.status !== 'CONFIRMEE') {
+      throw new ApiError(
+        422,
+        'INVALID_TRANSITION',
+        `Le départ (check-out) n’est autorisé que pour une réservation CONFIRMEE (statut actuel : ${reservation.status}).`
+      );
+    }
+
+    if (parsedStartMileage < reservation.vehicle.mileage) {
+      throw new ApiError(
+        422,
+        'INVALID_MILEAGE',
+        `Le kilométrage de départ (${parsedStartMileage} km) doit être supérieur ou égal au kilométrage actuel du véhicule (${reservation.vehicle.mileage} km) (RG-07).`
+      );
+    }
+
+    await tx.vehicle.update({
+      where: { id: reservation.vehicleId },
+      data: { status: 'LOUE' },
+    });
+
+    return tx.reservation.update({
+      where: { id: reservationId },
+      data: {
+        status: 'EN_COURS',
+        checkedOutAt: new Date(),
+        checkedOutById: req.user.id,
+        startMileage: parsedStartMileage,
+        checkOutNotes:
+          typeof checkOutNotes === 'string' && checkOutNotes.trim()
+            ? checkOutNotes.trim()
+            : null,
+      },
+      include: {
+        vehicle: true,
+        user: true,
+        validatedBy: true,
+        checkedOutBy: true,
+        options: {
+          include: { option: true },
+        },
+      },
+    });
+  });
+
+  return res.status(200).json(serializeReservation(updatedReservation));
+}
+
 module.exports = {
   roundAmount,
   serializeReservation,
@@ -737,4 +845,5 @@ module.exports = {
   getReservationById,
   cancelReservation,
   validateReservation,
+  checkOutReservation,
 };

@@ -16,11 +16,20 @@ const filters = reactive({
   overdueOnly: false,
 })
 
-// Modale de refus motivé
+// Modale de refus motivé (S3-01)
 const refuseTarget = ref(null)
 const refusalReason = ref('')
 const refusing = ref(false)
 const refuseError = ref('')
+
+// Modale de départ / check-out (S3-02)
+const checkoutTarget = ref(null)
+const checkoutForm = reactive({
+  startMileage: 0,
+  checkOutNotes: '',
+})
+const checkingOut = ref(false)
+const checkoutError = ref('')
 
 const todayStr = computed(() => new Date().toISOString().slice(0, 10))
 
@@ -155,6 +164,50 @@ async function submitRefusal() {
   }
 }
 
+// Départ / Check-out (S3-02)
+function openCheckoutModal(res) {
+  checkoutTarget.value = res
+  checkoutForm.startMileage = res.vehicle?.mileage ?? 0
+  checkoutForm.checkOutNotes = ''
+  checkoutError.value = ''
+}
+
+function closeCheckoutModal() {
+  checkoutTarget.value = null
+  checkoutError.value = ''
+}
+
+async function submitCheckout() {
+  if (!checkoutTarget.value) return
+  checkoutError.value = ''
+
+  const minMileage = checkoutTarget.value.vehicle?.mileage ?? 0
+  const parsedMileage = Number(checkoutForm.startMileage)
+
+  if (!Number.isInteger(parsedMileage) || parsedMileage < minMileage) {
+    checkoutError.value = `Le kilométrage de départ doit être un entier supérieur ou égal à ${formatNumber(minMileage)} km (RG-07).`
+    return
+  }
+
+  checkingOut.value = true
+  try {
+    const target = checkoutTarget.value
+    const { data } = await api.patch(`/reservations/${target.id}/checkout`, {
+      startMileage: parsedMileage,
+      checkOutNotes: checkoutForm.checkOutNotes.trim() || null,
+    })
+    replaceReservationInList(data)
+    actionSuccess.value = `Départ (check-out) enregistré pour ${target.reference}. Véhicule passé en statut Loué.`
+    closeCheckoutModal()
+  } catch (err) {
+    checkoutError.value =
+      err.response?.data?.error?.message ||
+      'Erreur lors de l’enregistrement du départ.'
+  } finally {
+    checkingOut.value = false
+  }
+}
+
 onMounted(() => {
   fetchReservations()
 })
@@ -169,7 +222,7 @@ onMounted(() => {
           Espace Agent — Suivi des locations
         </h1>
         <p class="page-subtitle" style="margin-bottom: 0">
-          Validez les demandes en attente et supervisez les contrats clients de l’agence.
+          Validez les demandes en attente, enregistrez les départs (check-out) et supervisez les contrats clients.
         </p>
       </div>
     </div>
@@ -315,6 +368,9 @@ onMounted(() => {
               Plaque : <strong>{{ res.vehicle?.plateNumber }}</strong> •
               Km parc : {{ formatNumber(res.vehicle?.mileage) }} km
             </div>
+            <div v-if="res.startMileage !== null && res.startMileage !== undefined" class="info-sub">
+              Km départ : <strong>{{ formatNumber(res.startMileage) }} km</strong>
+            </div>
           </div>
 
           <div>
@@ -332,6 +388,9 @@ onMounted(() => {
           </div>
         </div>
 
+        <div v-if="res.checkOutNotes" class="reason-banner">
+          <strong>Notes départ (check-out) :</strong> {{ res.checkOutNotes }}
+        </div>
         <div v-if="res.refusalReason" class="reason-banner reason-danger">
           <strong>Motif du refus :</strong> {{ res.refusalReason }}
         </div>
@@ -340,28 +399,43 @@ onMounted(() => {
         </div>
 
         <!-- Barre d'actions Agent -->
-        <div v-if="res.status === 'EN_ATTENTE'" class="res-actions-bar">
-          <button
-            type="button"
-            class="btn btn-primary btn-sm"
-            :disabled="processingId === res.id"
-            @click="handleConfirmReservation(res)"
-          >
-            {{ processingId === res.id ? 'Confirmation...' : 'Confirmer la demande' }}
-          </button>
-          <button
-            type="button"
-            class="btn btn-danger-outline btn-sm"
-            :disabled="processingId === res.id"
-            @click="openRefuseModal(res)"
-          >
-            Refuser
-          </button>
+        <div
+          v-if="res.status === 'EN_ATTENTE' || res.status === 'CONFIRMEE'"
+          class="res-actions-bar"
+        >
+          <template v-if="res.status === 'EN_ATTENTE'">
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              :disabled="processingId === res.id"
+              @click="handleConfirmReservation(res)"
+            >
+              {{ processingId === res.id ? 'Confirmation...' : 'Confirmer la demande' }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-danger-outline btn-sm"
+              :disabled="processingId === res.id"
+              @click="openRefuseModal(res)"
+            >
+              Refuser
+            </button>
+          </template>
+
+          <template v-else-if="res.status === 'CONFIRMEE'">
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              @click="openCheckoutModal(res)"
+            >
+              Départ (Check-out)
+            </button>
+          </template>
         </div>
       </article>
     </div>
 
-    <!-- Modale Refus motivé -->
+    <!-- Modale Refus motivé (S3-01) -->
     <div
       v-if="refuseTarget"
       class="modal-backdrop"
@@ -408,6 +482,82 @@ onMounted(() => {
             </button>
             <button type="submit" class="btn btn-danger-outline" :disabled="refusing">
               {{ refusing ? 'Enregistrement...' : 'Confirmer le refus' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Modale Départ / Check-out (S3-02) -->
+    <div
+      v-if="checkoutTarget"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      @click.self="closeCheckoutModal"
+    >
+      <div class="modal-card card">
+        <div class="modal-header">
+          <h2 class="modal-title">
+            Départ véhicule (Check-out) — {{ checkoutTarget.reference }}
+          </h2>
+          <button type="button" class="alert-close" @click="closeCheckoutModal">&times;</button>
+        </div>
+
+        <p class="modal-desc">
+          Remise des clés pour
+          <strong>{{ checkoutTarget.vehicle?.brand }} {{ checkoutTarget.vehicle?.model }}</strong>
+          ({{ checkoutTarget.vehicle?.plateNumber }}). Kilométrage actuel enregistré :
+          <strong>{{ formatNumber(checkoutTarget.vehicle?.mileage) }} km</strong>.
+        </p>
+
+        <div v-if="checkoutError" class="alert alert-error" role="alert">
+          <strong>{{ checkoutError }}</strong>
+        </div>
+
+        <form class="form-grid" @submit.prevent="submitCheckout" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="co-mileage">
+              Kilométrage relevé au départ (km) *
+            </label>
+            <input
+              id="co-mileage"
+              v-model.number="checkoutForm.startMileage"
+              type="number"
+              :min="checkoutTarget.vehicle?.mileage ?? 0"
+              step="1"
+              class="form-input"
+              required
+            />
+            <span class="form-hint">
+              Doit être supérieur ou égal à {{ formatNumber(checkoutTarget.vehicle?.mileage) }} km (RG-07).
+            </span>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="co-notes">
+              État des lieux / Notes de départ
+            </label>
+            <textarea
+              id="co-notes"
+              v-model="checkoutForm.checkOutNotes"
+              rows="3"
+              class="form-input"
+              placeholder="Ex : Carrosserie intacte, niveau de carburant plein, documents remis..."
+            ></textarea>
+          </div>
+
+          <div class="modal-actions">
+            <button
+              type="button"
+              class="btn btn-outline"
+              :disabled="checkingOut"
+              @click="closeCheckoutModal"
+            >
+              Annuler
+            </button>
+            <button type="submit" class="btn btn-primary" :disabled="checkingOut">
+              {{ checkingOut ? 'Enregistrement...' : 'Valider le départ' }}
             </button>
           </div>
         </form>
